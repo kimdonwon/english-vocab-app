@@ -6,25 +6,9 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useThemeColors } from '../design-system/tokens/colors';
 import { typography } from '../design-system/tokens/typography';
-import { BackupService } from '../domain/ports/BackupService';
-import { ExampleGenerator } from '../domain/ports/ExampleGenerator';
-import { SettingsService } from '../domain/ports/SettingsService';
-import { TtsService } from '../domain/ports/TtsService';
-import { WordRepository } from '../domain/ports/WordRepository';
-import { ManualExampleStub } from '../infrastructure/ai/ManualExampleStub';
-import { FileBackupService } from '../infrastructure/backup/FileBackupService';
-import { getDatabase } from '../infrastructure/database/sqliteClient';
-import { SqliteSettingsService } from '../infrastructure/database/SqliteSettingsService';
-import { SqliteWordRepository } from '../infrastructure/database/SqliteWordRepository';
-import { ExpoTtsService } from '../infrastructure/speech/ExpoTtsService';
+import { AppServices, createAppServices } from '../infrastructure/services';
 
-export interface AppServices {
-  wordRepository: WordRepository;
-  ttsService: TtsService;
-  settingsService: SettingsService;
-  exampleGenerator: ExampleGenerator;
-  backupService: BackupService;
-}
+export type { AppServices };
 
 const ServicesContext = createContext<AppServices | null>(null);
 
@@ -45,22 +29,9 @@ export default function RootLayout() {
     let active = true;
     (async () => {
       try {
-        const db = await getDatabase();
-        const wordRepository = new SqliteWordRepository(db);
-        const ttsService = new ExpoTtsService();
-        const settingsService = new SqliteSettingsService();
-        await Promise.all([ttsService.loadSavedRate(), settingsService.load()]);
-        const exampleGenerator = new ManualExampleStub();
-        const backupService = new FileBackupService();
-
+        const initialized = await createAppServices();
         if (active) {
-          setServices({
-            wordRepository,
-            ttsService,
-            settingsService,
-            exampleGenerator,
-            backupService,
-          });
+          setServices(initialized);
         }
       } catch (err) {
         if (active) {
