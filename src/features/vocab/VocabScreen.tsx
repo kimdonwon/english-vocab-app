@@ -37,12 +37,7 @@ export interface VocabScreenProps {
   ttsService: TtsService;
   onAddWord: () => void;
   onEditWord: (id: string) => void;
-  onStartFolderStudy: (
-    folderId: string,
-    folderName: string,
-    mode: StudyMode,
-    order: StudyOrder
-  ) => void;
+  onOpenFolder: (folderId: string, folderName: string) => void;
 }
 
 type VocabTab = 'FOLDERS' | 'WORDS';
@@ -60,7 +55,7 @@ export function VocabScreen({
   ttsService,
   onAddWord,
   onEditWord,
-  onStartFolderStudy,
+  onOpenFolder,
 }: VocabScreenProps) {
   const colors = useThemeColors();
   const [activeTab, setActiveTab] = useState<VocabTab>('FOLDERS');
@@ -68,7 +63,6 @@ export function VocabScreen({
   // Folders state
   const [folders, setFolders] = useState<FolderWithCount[]>([]);
   const [unassignedCount, setUnassignedCount] = useState(0);
-  const [folderOrder, setFolderOrder] = useState<StudyOrder>('WEIGHTED_RANDOM');
   const [folderModalOpen, setFolderModalOpen] = useState(false);
   const [editingFolder, setEditingFolder] = useState<FolderWithCount | null>(null);
   const [folderNameInput, setFolderNameInput] = useState('');
@@ -207,14 +201,13 @@ export function VocabScreen({
     item: FolderWithCount & { isUnassigned?: boolean };
   }) => (
     <Pressable
-      onPress={() => onStartFolderStudy(item.id, item.name, 'NORMAL', folderOrder)}
-      disabled={item.wordCount === 0}
+      onPress={() => onOpenFolder(item.id, item.name)}
       style={({ pressed }) => [
         styles.gridCard,
         {
           backgroundColor: colors.surface,
           borderColor: colors.border,
-          opacity: item.wordCount === 0 ? 0.5 : pressed ? 0.8 : 1,
+          opacity: pressed ? 0.8 : 1,
         },
       ]}
     >
@@ -388,32 +381,13 @@ export function VocabScreen({
           <>
             <View style={styles.folderSubBar}>
               <Text style={[typography.caption, { color: colors.textSecondary }]}>
-                폴더를 누르면 바로 학습이 시작됩니다
+                폴더를 누르면 단어 목록을 확인하고 학습할 수 있습니다
               </Text>
-              <Pressable
-                onPress={() =>
-                  setFolderOrder(
-                    folderOrder === 'WEIGHTED_RANDOM' ? 'LATEST' : 'WEIGHTED_RANDOM'
-                  )
-                }
-                style={[
-                  styles.miniOrderPill,
-                  { backgroundColor: colors.surface, borderColor: colors.border },
-                ]}
-              >
-                <Ionicons
-                  name={folderOrder === 'LATEST' ? 'time-outline' : 'shuffle'}
-                  size={13}
-                  color={colors.primary}
-                />
-                <Text style={[typography.caption, { color: colors.textPrimary }]}>
-                  {folderOrder === 'LATEST' ? '최신순' : '랜덤'}
-                </Text>
-              </Pressable>
             </View>
 
             <FlatList
               key="folders-grid"
+              style={styles.flexOne}
               data={gridFolders}
               numColumns={2}
               keyExtractor={(item) => item.id}
@@ -533,6 +507,7 @@ export function VocabScreen({
             ) : (
               <FlatList
                 key="words-list"
+                style={styles.flexOne}
                 data={words}
                 keyExtractor={(item) => item.id}
                 renderItem={renderWordRow}

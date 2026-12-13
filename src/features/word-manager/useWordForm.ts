@@ -10,6 +10,7 @@ export interface UseWordFormParams {
   folderRepository: FolderRepository;
   exampleGenerator: ExampleGenerator;
   editWordId?: string;
+  defaultFolderId?: string;
   onSaved: () => void;
 }
 
@@ -18,6 +19,7 @@ export function useWordForm({
   folderRepository,
   exampleGenerator,
   editWordId,
+  defaultFolderId,
   onSaved,
 }: UseWordFormParams) {
   const isEditMode = Boolean(editWordId);
@@ -27,7 +29,7 @@ export function useWordForm({
   const [exampleEn, setExampleEn] = useState('');
   const [exampleKo, setExampleKo] = useState('');
   const [star, setStar] = useState<StarLevel>(1);
-  const [folderId, setFolderId] = useState<string | null>(null);
+  const [folderId, setFolderId] = useState<string | null>(defaultFolderId ?? null);
   const [folders, setFolders] = useState<FolderWithCount[]>([]);
   const [exampleSource, setExampleSource] = useState<'manual' | 'ai'>('manual');
 

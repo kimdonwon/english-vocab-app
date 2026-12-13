@@ -26,6 +26,7 @@ export interface WordFormScreenProps {
   folderRepository: FolderRepository;
   exampleGenerator: ExampleGenerator;
   editWordId?: string;
+  defaultFolderId?: string;
   onClose: () => void;
 }
 
@@ -34,6 +35,7 @@ export function WordFormScreen({
   folderRepository,
   exampleGenerator,
   editWordId,
+  defaultFolderId,
   onClose,
 }: WordFormScreenProps) {
   const colors = useThemeColors();
@@ -64,6 +66,7 @@ export function WordFormScreen({
     folderRepository,
     exampleGenerator,
     editWordId,
+    defaultFolderId,
     onSaved: onClose,
   });
 

@@ -5,10 +5,13 @@ import { useAppServices } from '../_layout';
 
 export default function WordFormRoute() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ id?: string }>();
+  const params = useLocalSearchParams<{ id?: string; folderId?: string }>();
   const { wordRepository, folderRepository, exampleGenerator } = useAppServices();
 
   const editWordId = Array.isArray(params.id) ? params.id[0] : params.id;
+  const defaultFolderId = Array.isArray(params.folderId)
+    ? params.folderId[0]
+    : params.folderId;
 
   return (
     <WordFormScreen
@@ -16,6 +19,7 @@ export default function WordFormRoute() {
       folderRepository={folderRepository}
       exampleGenerator={exampleGenerator}
       editWordId={editWordId}
+      defaultFolderId={defaultFolderId}
       onClose={() => router.back()}
     />
   );

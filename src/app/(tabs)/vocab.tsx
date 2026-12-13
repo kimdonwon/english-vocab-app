@@ -19,16 +19,10 @@ export default function VocabTabRoute() {
           params: { id },
         })
       }
-      onStartFolderStudy={(folderId, folderName, mode, order) =>
+      onOpenFolder={(folderId, folderName) =>
         router.push({
-          pathname: '/study',
-          params: {
-            filter: 'ALL_RANDOM',
-            mode,
-            order,
-            folderId,
-            folderName,
-          },
+          pathname: '/folders/[id]',
+          params: { id: folderId, name: folderName },
         })
       }
     />
