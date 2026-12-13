@@ -8,6 +8,19 @@ import type { AppServices } from './services';
 export type { AppServices };
 
 export async function createAppServices(): Promise<AppServices> {
+  if (
+    typeof navigator !== 'undefined' &&
+    'serviceWorker' in navigator &&
+    typeof window !== 'undefined' &&
+    window.location.hostname !== 'localhost'
+  ) {
+    navigator.serviceWorker
+      .register('/english-vocab-app/sw.js', { scope: '/english-vocab-app/' })
+      .catch(() => {
+        // ignore SW registration failure
+      });
+  }
+
   return {
     wordRepository: new WebWordRepository(),
     ttsService: new WebTtsService(),

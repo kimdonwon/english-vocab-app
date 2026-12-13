@@ -40,8 +40,11 @@ jobs:
       - name: Export web bundle
         run: npx expo export -p web --output-dir dist
 
-      - name: Add SPA fallback and .nojekyll
+      - name: Add PWA manifest link, SPA fallback, and .nojekyll
         run: |
+          if ! grep -q 'rel="manifest"' dist/index.html; then
+            sed -i 's|</head>|<link rel="manifest" href="/english-vocab-app/manifest.json" /><link rel="apple-touch-icon" href="/english-vocab-app/icon-192.png" /><meta name="theme-color" content="#2563EB" /></head>|' dist/index.html
+          fi
           cp dist/index.html dist/404.html
           touch dist/.nojekyll
 
