@@ -257,7 +257,7 @@ export function useStudySession({
         return;
       }
 
-      const updatedRecent = [...recentIdsRef.current, promoted.id].slice(-3);
+      const updatedRecent = [...recentIdsRef.current, promoted.id].slice(-15);
       recentIdsRef.current = updatedRecent;
 
       const upcoming = pickUpcomingWord(latestPool, nextSerial + 1, updatedRecent);
@@ -286,7 +286,7 @@ export function useStudySession({
       setIsFlipped(false);
 
       const nextSerial = cardSerial + 1;
-      const updatedRecent = [...recentIdsRef.current, target.id].slice(-3);
+      const updatedRecent = [...recentIdsRef.current, target.id].slice(-15);
       recentIdsRef.current = updatedRecent;
 
       const upcoming = pickUpcomingWord(wordsRef.current, nextSerial + 1, updatedRecent);

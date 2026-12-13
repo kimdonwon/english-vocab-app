@@ -3,6 +3,8 @@ import type { StarLevel, StudyFilter, Word } from '../models/Word';
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 const WINDOW_12H_MS = 12 * HOUR_MS;
+const PURE_RANDOM_RATIO = 0.35;
+const MAX_RECENT_EXCLUSION = 15;
 
 const STAR_WEIGHT: Record<StarLevel, number> = {
   1: 1.0,
@@ -90,36 +92,36 @@ export function evaluateSwipe(
 }
 
 /**
- * 망각곡선 시점 계수(W_curve)를 계산한다.
+ * 망각곡선 시점 계수(W_curve)를 계산한다. (v1.6: 0.2 ~ 3.0 완만한 범위)
  */
 export function getCurveWeight(word: Word, now: number = Date.now()): number {
-  // 오늘 왼쪽 스와이프로 틀린 단어(reviewCount === 0, lapseCount > 0)는 쿨타임 대신 우선 복습
+  // 오늘 왼쪽 스와이프로 틀린 단어(reviewCount === 0, lapseCount > 0)는 우선 복습
   if (word.reviewCount === 0 && word.lapseCount > 0) {
-    return 4.0;
+    return 3.0;
   }
 
   // 오늘 이미 암기 완료로 확인한 단어: 쿨타임 적용
   if (word.lastReviewedAt !== null && isSameLocalDay(word.lastReviewedAt, now)) {
-    return 0.05;
+    return 0.2;
   }
 
   // 한 번도 안 본 새 단어
   if (word.reviewCount === 0 || word.nextReviewAt === null) {
-    return 2.0;
+    return 1.5;
   }
 
   // 목표 복습일 초과 (오래 안 본 단어: 최우선 복습)
   if (now > word.nextReviewAt + WINDOW_12H_MS) {
-    return 5.0;
+    return 3.0;
   }
 
   // 목표 복습일 임박/도달 (±12시간 이내)
   if (Math.abs(now - word.nextReviewAt) <= WINDOW_12H_MS) {
-    return 3.0;
+    return 2.2;
   }
 
   // 목표 복습일 미도달
-  return 0.3;
+  return 0.5;
 }
 
 /**
@@ -137,7 +139,8 @@ export function calculateWordWeight(
 }
 
 /**
- * 직전 3개 카드(recentHistoryIds)를 일시 제외하고 가중치 랜덤으로 다음 단어를 추출한다.
+ * 최근 본 단어(최대 15개, 소규모 풀은 60%)를 제외하고
+ * 순수 랜덤(35%) + 망각곡선 가중치 랜덤(65%) 하이브리드로 다음 단어를 추출한다.
  */
 export function pickNextWord(
   words: Word[],
@@ -153,7 +156,11 @@ export function pickNextWord(
     return words[0];
   }
 
-  const recentSet = new Set(recentHistoryIds.slice(-3));
+  const maxExclude = Math.min(
+    MAX_RECENT_EXCLUSION,
+    Math.max(1, Math.floor(words.length * 0.6))
+  );
+  const recentSet = new Set(recentHistoryIds.slice(-maxExclude));
   let candidates = words.filter((w) => !recentSet.has(w.id));
 
   if (candidates.length === 0) {
@@ -162,6 +169,12 @@ export function pickNextWord(
   }
   if (candidates.length === 0) {
     candidates = words;
+  }
+
+  // 35% 확률로 순수 균등 랜덤 출제 (안 본 단어 골고루 노출)
+  if (randomFn() < PURE_RANDOM_RATIO) {
+    const idx = Math.floor(randomFn() * candidates.length);
+    return candidates[idx] ?? candidates[0];
   }
 
   const weights = candidates.map((w) => calculateWordWeight(w, filter, now));
