@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -76,7 +77,7 @@ export function StudyScreen({
           accessibilityLabel="학습 닫기"
           style={({ pressed }) => [styles.closeButton, { opacity: pressed ? 0.6 : 1 }]}
         >
-          <Text style={[typography.titleMedium, { color: colors.textPrimary }]}>✕</Text>
+          <Ionicons name="close" size={24} color={colors.textPrimary} />
         </Pressable>
 
         <Text style={[typography.label, { color: colors.textSecondary }]}>
@@ -132,9 +133,10 @@ export function StudyScreen({
           style={styles.flexOne}
         />
         <Button
-          label="다음 카드 →"
+          label="다음 카드"
           variant="primary"
           onPress={goToNextCard}
+          rightIcon={<Ionicons name="arrow-forward" size={18} color={colors.primaryText} />}
           style={styles.flexOne}
         />
       </View>

@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, {
@@ -120,7 +121,8 @@ export function FlashcardView({
                   },
                 ]}
               >
-                <Text style={[typography.label, { color: colors.primary }]}>🔊 발음 듣기</Text>
+                <Ionicons name="volume-high-outline" size={18} color={colors.primary} />
+                <Text style={[typography.label, { color: colors.primary }]}>발음 듣기</Text>
               </Pressable>
             ) : null}
           </>
@@ -162,7 +164,8 @@ export function FlashcardView({
                       },
                     ]}
                   >
-                    <Text style={[typography.label, { color: colors.primary }]}>🔊 발음 듣기</Text>
+                    <Ionicons name="volume-high-outline" size={18} color={colors.primary} />
+                    <Text style={[typography.label, { color: colors.primary }]}>발음 듣기</Text>
                   </Pressable>
                 ) : null}
               </View>
@@ -188,10 +191,14 @@ export function FlashcardView({
                         onSpeakExample();
                       }}
                       hitSlop={8}
-                      style={({ pressed }) => ({ opacity: pressed ? 0.65 : 1 })}
+                      style={({ pressed }) => [
+                        styles.inlineAudioBtn,
+                        { opacity: pressed ? 0.65 : 1 },
+                      ]}
                     >
+                      <Ionicons name="volume-high-outline" size={15} color={colors.primary} />
                       <Text style={[typography.caption, { color: colors.primary }]}>
-                        🔊 예문 듣기
+                        예문 듣기
                       </Text>
                     </Pressable>
                   ) : null}
@@ -259,9 +266,17 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   audioPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
     borderRadius: radius.full,
+  },
+  inlineAudioBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   backContainer: {
     flex: 1,

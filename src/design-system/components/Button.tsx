@@ -22,6 +22,8 @@ export interface ButtonProps {
   fullWidth?: boolean;
   style?: StyleProp<ViewStyle>;
   rightText?: string;
+  leftIcon?: React.ReactNode;
+  rightIcon?: React.ReactNode;
 }
 
 export function Button({
@@ -33,6 +35,8 @@ export function Button({
   fullWidth = false,
   style,
   rightText,
+  leftIcon,
+  rightIcon,
 }: ButtonProps) {
   const colors = useThemeColors();
 
@@ -81,12 +85,14 @@ export function Button({
         <ActivityIndicator color={textColor} size="small" />
       ) : (
         <>
+          {leftIcon}
           <Text style={[typography.label, { color: textColor }]}>{label}</Text>
           {rightText ? (
             <Text style={[typography.caption, { color: textColor, opacity: 0.85 }]}>
               {rightText}
             </Text>
           ) : null}
+          {rightIcon}
         </>
       )}
     </Pressable>

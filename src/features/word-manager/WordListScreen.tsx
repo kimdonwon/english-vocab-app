@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useState } from 'react';
 import {
@@ -111,7 +112,7 @@ export function WordListScreen({
               }}
               hitSlop={8}
             >
-              <Text style={{ fontSize: 16 }}>🔊</Text>
+              <Ionicons name="volume-high-outline" size={18} color={colors.primary} />
             </Pressable>
           </View>
           <StarRating
@@ -138,7 +139,9 @@ export function WordListScreen({
               handleDelete(item);
             }}
             hitSlop={8}
+            style={styles.deleteBtn}
           >
+            <Ionicons name="trash-outline" size={14} color={colors.danger} />
             <Text style={[typography.caption, { color: colors.danger }]}>삭제</Text>
           </Pressable>
         </View>
@@ -150,33 +153,36 @@ export function WordListScreen({
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
       <View style={styles.header}>
-        <Pressable onPress={onBack} hitSlop={12}>
-          <Text style={[typography.label, { color: colors.textSecondary }]}>← 뒤로</Text>
+        <Pressable onPress={onBack} hitSlop={12} style={styles.headerAction}>
+          <Ionicons name="chevron-back" size={20} color={colors.textSecondary} />
+          <Text style={[typography.label, { color: colors.textSecondary }]}>뒤로</Text>
         </Pressable>
         <Text style={[typography.titleMedium, { color: colors.textPrimary }]}>
           단어 목록 ({words.length.toLocaleString()})
         </Text>
-        <Pressable onPress={onAddWord} hitSlop={12}>
-          <Text style={[typography.label, { color: colors.primary }]}>+ 추가</Text>
+        <Pressable onPress={onAddWord} hitSlop={12} style={styles.headerAction}>
+          <Ionicons name="add" size={20} color={colors.primary} />
+          <Text style={[typography.label, { color: colors.primary }]}>추가</Text>
         </Pressable>
       </View>
 
       <View style={styles.controls}>
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          placeholder="영어 단어 또는 한국어 뜻 검색..."
-          placeholderTextColor={colors.textTertiary}
-          clearButtonMode="while-editing"
+        <View
           style={[
-            styles.searchInput,
-            {
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
-              color: colors.textPrimary,
-            },
+            styles.searchBox,
+            { backgroundColor: colors.surface, borderColor: colors.border },
           ]}
-        />
+        >
+          <Ionicons name="search" size={18} color={colors.textTertiary} />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder="영어 단어 또는 한국어 뜻 검색..."
+            placeholderTextColor={colors.textTertiary}
+            clearButtonMode="while-editing"
+            style={[styles.searchInput, { color: colors.textPrimary }]}
+          />
+        </View>
 
         <View style={styles.filterRow}>
           {STAR_FILTERS.map((opt) => {
@@ -240,17 +246,33 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xl,
     paddingVertical: spacing.md,
   },
+  headerAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
   controls: {
     paddingHorizontal: spacing.xl,
     gap: spacing.md,
     marginBottom: spacing.md,
   },
-  searchInput: {
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
     borderWidth: 1,
     borderRadius: radius.md,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.md,
+  },
+  searchInput: {
+    flex: 1,
     paddingVertical: spacing.md,
     fontSize: 15,
+  },
+  deleteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   filterRow: {
     flexDirection: 'row',

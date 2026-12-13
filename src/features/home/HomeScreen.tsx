@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -145,22 +146,25 @@ export function HomeScreen({
           </Text>
           <View style={styles.buttonStack}>
             <Button
-              label="+ 새 단어 등록"
+              label="새 단어 등록"
               variant="outline"
               onPress={onOpenAddWord}
+              leftIcon={<Ionicons name="add-circle-outline" size={20} color={colors.textPrimary} />}
               fullWidth
             />
             <View style={styles.bottomRow}>
               <Button
-                label="단어 목록 관리"
+                label="단어 목록"
                 variant="outline"
                 onPress={onOpenWordList}
+                leftIcon={<Ionicons name="book-outline" size={18} color={colors.textPrimary} />}
                 style={styles.flexOne}
               />
               <Button
                 label="백업 / 설정"
                 variant="outline"
                 onPress={onOpenSettings}
+                leftIcon={<Ionicons name="settings-outline" size={18} color={colors.textPrimary} />}
                 style={styles.flexOne}
               />
             </View>

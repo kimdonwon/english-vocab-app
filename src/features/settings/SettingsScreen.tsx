@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -45,11 +46,12 @@ export function SettingsScreen({
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
       <View style={styles.header}>
-        <Pressable onPress={onBack} hitSlop={12}>
-          <Text style={[typography.label, { color: colors.textSecondary }]}>← 뒤로</Text>
+        <Pressable onPress={onBack} hitSlop={12} style={styles.headerAction}>
+          <Ionicons name="chevron-back" size={20} color={colors.textSecondary} />
+          <Text style={[typography.label, { color: colors.textSecondary }]}>뒤로</Text>
         </Pressable>
         <Text style={[typography.titleMedium, { color: colors.textPrimary }]}>백업 및 설정</Text>
-        <View style={{ width: 40 }} />
+        <View style={{ width: 48 }} />
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
@@ -96,8 +98,9 @@ export function SettingsScreen({
           </View>
 
           <Button
-            label="🔊 테스트 재생"
+            label="테스트 재생"
             variant="secondary"
+            leftIcon={<Ionicons name="volume-high-outline" size={18} color={colors.primary} />}
             onPress={handleTestSpeech}
             fullWidth
             style={{ marginTop: spacing.md }}
@@ -156,6 +159,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: spacing.xl,
     paddingVertical: spacing.md,
+  },
+  headerAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
   },
   content: {
     padding: spacing.xl,

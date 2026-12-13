@@ -1,5 +1,6 @@
+import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { useThemeColors } from '../tokens/colors';
 import { spacing } from '../tokens/spacing';
 
@@ -24,22 +25,18 @@ export function StarRating({
     <View style={styles.container}>
       {LEVELS.map((level) => {
         const active = level <= value;
-        const starText = (
-          <Text
-            style={{
-              fontSize: size,
-              lineHeight: size + 4,
-              color: active ? colors.starActive : colors.starInactive,
-            }}
-          >
-            ★
-          </Text>
+        const starIcon = (
+          <Ionicons
+            name={active ? 'star' : 'star-outline'}
+            size={size}
+            color={active ? colors.starActive : colors.starInactive}
+          />
         );
 
         if (readonly || !onChange) {
           return (
             <View key={level} style={styles.item}>
-              {starText}
+              {starIcon}
             </View>
           );
         }
@@ -53,7 +50,7 @@ export function StarRating({
             accessibilityLabel={`별점 ${level}점`}
             style={({ pressed }) => [styles.item, { opacity: pressed ? 0.65 : 1 }]}
           >
-            {starText}
+            {starIcon}
           </Pressable>
         );
       })}
