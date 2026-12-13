@@ -1,0 +1,156 @@
+import React, { useEffect } from 'react';
+import { Dimensions, StyleSheet, View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  Extrapolation,
+  interpolate,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+
+const SCREEN_WIDTH = Dimensions.get('window').width;
+const SWIPE_DISTANCE_THRESHOLD = SCREEN_WIDTH * 0.25;
+const SWIPE_VELOCITY_THRESHOLD = 650;
+
+export type SwipeDirection = 'left' | 'right';
+
+export interface SwipeableDeckProps {
+  cardKey: string;
+  currentCard: React.ReactNode;
+  nextCard?: React.ReactNode | null;
+  onSwipeComplete: (direction: SwipeDirection) => void;
+  disabled?: boolean;
+}
+
+export function SwipeableDeck({
+  cardKey,
+  currentCard,
+  nextCard = null,
+  onSwipeComplete,
+  disabled = false,
+}: SwipeableDeckProps) {
+  const translateX = useSharedValue(0);
+  const translateY = useSharedValue(0);
+  const isAnimatingOut = useSharedValue(false);
+
+  // 새 카드로 교체되면 즉시 원점 복구 (뒤 카드가 이미 scale 1로 올라온 상태라 60fps 자연 전환)
+  useEffect(() => {
+    translateX.value = 0;
+    translateY.value = 0;
+    isAnimatingOut.value = false;
+  }, [cardKey, translateX, translateY, isAnimatingOut]);
+
+  const panGesture = Gesture.Pan()
+    .enabled(!disabled)
+    .activeOffsetX([-12, 12])
+    .failOffsetY([-20, 20])
+    .onUpdate((event) => {
+      if (isAnimatingOut.value) {
+        return;
+      }
+      translateX.value = event.translationX;
+      translateY.value = event.translationY * 0.12;
+    })
+    .onEnd((event) => {
+      if (isAnimatingOut.value) {
+        return;
+      }
+      const swipedFarEnough = Math.abs(event.translationX) > SWIPE_DISTANCE_THRESHOLD;
+      const flickedFastEnough = Math.abs(event.velocityX) > SWIPE_VELOCITY_THRESHOLD;
+
+      if (swipedFarEnough || flickedFastEnough) {
+        isAnimatingOut.value = true;
+        const direction: SwipeDirection =
+          event.translationX !== 0
+            ? event.translationX > 0
+              ? 'right'
+              : 'left'
+            : event.velocityX > 0
+            ? 'right'
+            : 'left';
+        const targetX = direction === 'right' ? SCREEN_WIDTH * 1.35 : -SCREEN_WIDTH * 1.35;
+
+        translateX.value = withTiming(targetX, { duration: 190 }, (finished) => {
+          if (finished) {
+            runOnJS(onSwipeComplete)(direction);
+          }
+        });
+      } else {
+        translateX.value = withSpring(0, { damping: 18, stiffness: 220 });
+        translateY.value = withSpring(0, { damping: 18, stiffness: 220 });
+      }
+    });
+
+  const topCardStyle = useAnimatedStyle(() => {
+    const rotate = interpolate(
+      translateX.value,
+      [-SCREEN_WIDTH, 0, SCREEN_WIDTH],
+      [-12, 0, 12],
+      Extrapolation.CLAMP
+    );
+    return {
+      transform: [
+        { translateX: translateX.value },
+        { translateY: translateY.value },
+        { rotate: `${rotate}deg` },
+      ],
+    };
+  });
+
+  const nextCardStyle = useAnimatedStyle(() => {
+    const progress = interpolate(
+      Math.abs(translateX.value),
+      [0, SWIPE_DISTANCE_THRESHOLD * 1.2],
+      [0, 1],
+      Extrapolation.CLAMP
+    );
+    const scale = 0.94 + progress * 0.06;
+    const opacity = 0.8 + progress * 0.2;
+    const offsetY = (1 - progress) * 12;
+
+    return {
+      opacity,
+      transform: [{ scale }, { translateY: offsetY }],
+    };
+  });
+
+  return (
+    <View style={styles.container}>
+      {nextCard ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.cardLayer, styles.backLayer, nextCardStyle]}
+        >
+          {nextCard}
+        </Animated.View>
+      ) : null}
+
+      <GestureDetector gesture={panGesture}>
+        <Animated.View key={cardKey} style={[styles.cardLayer, topCardStyle]}>
+          {currentCard}
+        </Animated.View>
+      </GestureDetector>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    width: '100%',
+    position: 'relative',
+  },
+  cardLayer: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  },
+  backLayer: {
+    zIndex: 0,
+  },
+});

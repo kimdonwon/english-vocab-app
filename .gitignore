@@ -5,11 +5,22 @@ __pycache__/
 .venv/
 venv/
 
-# Build & Env
+# Expo & Build
+.expo/
 dist/
 build/
+web-build/
+*.apk
+*.aab
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Env
 .env
-.env.local
+.env.*
 
 # OS & Editor
 .DS_Store

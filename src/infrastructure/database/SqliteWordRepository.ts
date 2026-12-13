@@ -1,0 +1,291 @@
+import * as Crypto from 'expo-crypto';
+import * as SQLite from 'expo-sqlite';
+import {
+  CreateWordInput,
+  StarLevel,
+  StudyFilter,
+  UpdateWordInput,
+  Word,
+  WordStats,
+} from '../../domain/models/Word';
+import { ImportMode, ImportResult, WordRepository } from '../../domain/ports/WordRepository';
+
+interface WordDbRow {
+  id: string;
+  word: string;
+  meaning: string;
+  example_en: string;
+  example_ko: string;
+  star: number;
+  example_source: string;
+  review_count: number;
+  last_reviewed_at: number | null;
+  next_review_at: number | null;
+  created_at: number;
+  updated_at: number;
+}
+
+function mapRowToWord(row: WordDbRow): Word {
+  const star: StarLevel = row.star === 2 || row.star === 3 ? row.star : 1;
+  return {
+    id: row.id,
+    word: row.word,
+    meaning: row.meaning,
+    exampleEn: row.example_en,
+    exampleKo: row.example_ko,
+    star,
+    exampleSource: row.example_source === 'ai' ? 'ai' : 'manual',
+    reviewCount: row.review_count ?? 0,
+    lastReviewedAt: row.last_reviewed_at ?? null,
+    nextReviewAt: row.next_review_at ?? null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export class SqliteWordRepository implements WordRepository {
+  constructor(private readonly db: SQLite.SQLiteDatabase) {}
+
+  async getAll(): Promise<Word[]> {
+    const rows = await this.db.getAllAsync<WordDbRow>(
+      'SELECT * FROM words ORDER BY created_at DESC;'
+    );
+    return rows.map(mapRowToWord);
+  }
+
+  async getByFilter(filter: StudyFilter): Promise<Word[]> {
+    if (filter === 'ALL_RANDOM') {
+      return this.getAll();
+    }
+    const starMap: Record<Exclude<StudyFilter, 'ALL_RANDOM'>, StarLevel> = {
+      STAR_1: 1,
+      STAR_2: 2,
+      STAR_3: 3,
+    };
+    const rows = await this.db.getAllAsync<WordDbRow>(
+      'SELECT * FROM words WHERE star = ?;',
+      [starMap[filter]]
+    );
+    return rows.map(mapRowToWord);
+  }
+
+  async getById(id: string): Promise<Word | null> {
+    const row = await this.db.getFirstAsync<WordDbRow>(
+      'SELECT * FROM words WHERE id = ?;',
+      [id]
+    );
+    return row ? mapRowToWord(row) : null;
+  }
+
+  async findByWord(word: string): Promise<Word | null> {
+    const trimmed = word.trim();
+    if (!trimmed) {
+      return null;
+    }
+    const row = await this.db.getFirstAsync<WordDbRow>(
+      'SELECT * FROM words WHERE word = ? COLLATE NOCASE LIMIT 1;',
+      [trimmed]
+    );
+    return row ? mapRowToWord(row) : null;
+  }
+
+  async search(query: string, star?: StarLevel): Promise<Word[]> {
+    const trimmed = query.trim();
+    const pattern = `%${trimmed}%`;
+
+    if (trimmed && star) {
+      const rows = await this.db.getAllAsync<WordDbRow>(
+        `SELECT * FROM words
+         WHERE star = ? AND (word LIKE ? COLLATE NOCASE OR meaning LIKE ?)
+         ORDER BY updated_at DESC;`,
+        [star, pattern, pattern]
+      );
+      return rows.map(mapRowToWord);
+    }
+
+    if (trimmed) {
+      const rows = await this.db.getAllAsync<WordDbRow>(
+        `SELECT * FROM words
+         WHERE word LIKE ? COLLATE NOCASE OR meaning LIKE ?
+         ORDER BY updated_at DESC;`,
+        [pattern, pattern]
+      );
+      return rows.map(mapRowToWord);
+    }
+
+    if (star) {
+      const rows = await this.db.getAllAsync<WordDbRow>(
+        'SELECT * FROM words WHERE star = ? ORDER BY updated_at DESC;',
+        [star]
+      );
+      return rows.map(mapRowToWord);
+    }
+
+    return this.getAll();
+  }
+
+  async getStats(): Promise<WordStats> {
+    const rows = await this.db.getAllAsync<{ star: number; count: number }>(
+      'SELECT star, COUNT(*) as count FROM words GROUP BY star;'
+    );
+    const stats: WordStats = { total: 0, star1: 0, star2: 0, star3: 0 };
+    for (const row of rows) {
+      if (row.star === 1) stats.star1 = row.count;
+      else if (row.star === 2) stats.star2 = row.count;
+      else if (row.star === 3) stats.star3 = row.count;
+      stats.total += row.count;
+    }
+    return stats;
+  }
+
+  async create(input: CreateWordInput): Promise<Word> {
+    const now = Date.now();
+    const word: Word = {
+      id: Crypto.randomUUID(),
+      word: input.word.trim(),
+      meaning: input.meaning.trim(),
+      exampleEn: (input.exampleEn ?? '').trim(),
+      exampleKo: (input.exampleKo ?? '').trim(),
+      star: input.star ?? 1,
+      exampleSource: input.exampleSource ?? 'manual',
+      reviewCount: 0,
+      lastReviewedAt: null,
+      nextReviewAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await this.db.runAsync(
+      `INSERT INTO words (
+        id, word, meaning, example_en, example_ko,
+        star, example_source, review_count, last_reviewed_at, next_review_at,
+        created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+      [
+        word.id,
+        word.word,
+        word.meaning,
+        word.exampleEn,
+        word.exampleKo,
+        word.star,
+        word.exampleSource,
+        word.reviewCount,
+        word.lastReviewedAt,
+        word.nextReviewAt,
+        word.createdAt,
+        word.updatedAt,
+      ]
+    );
+    return word;
+  }
+
+  async update(id: string, input: UpdateWordInput): Promise<Word> {
+    const existing = await this.getById(id);
+    if (!existing) {
+      throw new Error(`Word not found: ${id}`);
+    }
+    const now = Date.now();
+    const updated: Word = {
+      ...existing,
+      word: input.word.trim(),
+      meaning: input.meaning.trim(),
+      exampleEn: input.exampleEn.trim(),
+      exampleKo: input.exampleKo.trim(),
+      star: input.star,
+      exampleSource: input.exampleSource ?? existing.exampleSource,
+      updatedAt: now,
+    };
+
+    await this.db.runAsync(
+      `UPDATE words
+       SET word = ?, meaning = ?, example_en = ?, example_ko = ?,
+           star = ?, example_source = ?, updated_at = ?
+       WHERE id = ?;`,
+      [
+        updated.word,
+        updated.meaning,
+        updated.exampleEn,
+        updated.exampleKo,
+        updated.star,
+        updated.exampleSource,
+        updated.updatedAt,
+        id,
+      ]
+    );
+    return updated;
+  }
+
+  async updateStar(id: string, star: StarLevel): Promise<void> {
+    await this.db.runAsync(
+      'UPDATE words SET star = ?, updated_at = ? WHERE id = ?;',
+      [star, Date.now(), id]
+    );
+  }
+
+  async recordReview(
+    id: string,
+    reviewCount: number,
+    lastReviewedAt: number,
+    nextReviewAt: number
+  ): Promise<void> {
+    await this.db.runAsync(
+      `UPDATE words
+       SET review_count = ?, last_reviewed_at = ?, next_review_at = ?, updated_at = ?
+       WHERE id = ?;`,
+      [reviewCount, lastReviewedAt, nextReviewAt, lastReviewedAt, id]
+    );
+  }
+
+  async delete(id: string): Promise<void> {
+    await this.db.runAsync('DELETE FROM words WHERE id = ?;', [id]);
+  }
+
+  async importWords(words: Word[], mode: ImportMode): Promise<ImportResult> {
+    let imported = 0;
+    let skipped = 0;
+
+    const sql =
+      mode === 'overwrite'
+        ? `INSERT OR REPLACE INTO words (
+            id, word, meaning, example_en, example_ko,
+            star, example_source, review_count, last_reviewed_at, next_review_at,
+            created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
+        : `INSERT OR IGNORE INTO words (
+            id, word, meaning, example_en, example_ko,
+            star, example_source, review_count, last_reviewed_at, next_review_at,
+            created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`;
+
+    await this.db.withTransactionAsync(async () => {
+      const stmt = await this.db.prepareAsync(sql);
+      try {
+        for (const item of words) {
+          const result = await stmt.executeAsync([
+            item.id,
+            item.word,
+            item.meaning,
+            item.exampleEn,
+            item.exampleKo,
+            item.star,
+            item.exampleSource,
+            item.reviewCount,
+            item.lastReviewedAt,
+            item.nextReviewAt,
+            item.createdAt,
+            item.updatedAt,
+          ]);
+          if (result.changes > 0) {
+            imported += 1;
+          } else {
+            skipped += 1;
+          }
+        }
+      } finally {
+        await stmt.finalizeAsync();
+      }
+    });
+
+    return { imported, skipped };
+  }
+}
