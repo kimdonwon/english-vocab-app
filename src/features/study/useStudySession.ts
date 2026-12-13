@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { StarLevel, StudyFilter, StudyMode, Word } from '../../domain/models/Word';
+import {
+  SessionHistoryItem,
+  StarLevel,
+  StudyFilter,
+  StudyMode,
+  StudyOrder,
+  Word,
+} from '../../domain/models/Word';
 import { SettingsService } from '../../domain/ports/SettingsService';
 import { TtsService } from '../../domain/ports/TtsService';
 import { WordRepository } from '../../domain/ports/WordRepository';
@@ -11,6 +18,8 @@ export interface UseStudySessionParams {
   settingsService: SettingsService;
   filter: StudyFilter;
   mode: StudyMode;
+  order: StudyOrder;
+  folderId?: string;
 }
 
 interface RequeueEntry {
@@ -24,6 +33,8 @@ export function useStudySession({
   settingsService,
   filter,
   mode,
+  order,
+  folderId,
 }: UseStudySessionParams) {
   const [loading, setLoading] = useState(true);
   const [totalCount, setTotalCount] = useState(0);
@@ -32,10 +43,12 @@ export function useStudySession({
   const [cardSerial, setCardSerial] = useState(1);
   const [isFlipped, setIsFlipped] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [sessionHistory, setSessionHistory] = useState<SessionHistoryItem[]>([]);
 
   const wordsRef = useRef<Word[]>([]);
   const recentIdsRef = useRef<string[]>([]);
   const requeueRef = useRef<RequeueEntry[]>([]);
+  const latestCursorRef = useRef(0);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showNotice = useCallback((msg: string) => {
@@ -64,9 +77,21 @@ export function useStudySession({
         if (found) return found;
       }
 
+      if (order === 'LATEST') {
+        const nextIdx = latestCursorRef.current % pool.length;
+        latestCursorRef.current += 1;
+        const candidate = pool[nextIdx];
+        if (candidate && !excludeIds.includes(candidate.id)) {
+          return candidate;
+        }
+        const fallbackIdx = latestCursorRef.current % pool.length;
+        latestCursorRef.current += 1;
+        return pool[fallbackIdx] ?? null;
+      }
+
       return WordScheduler.pickNextWord(pool, filter, excludeIds);
     },
-    [filter]
+    [filter, order]
   );
 
   useEffect(() => {
@@ -74,25 +99,46 @@ export function useStudySession({
     (async () => {
       setLoading(true);
       try {
-        const fetched = await wordRepository.getByFilter(filter);
+        const fetched = await wordRepository.getByFilter(filter, folderId);
         if (!active) return;
-        wordsRef.current = fetched;
-        setTotalCount(fetched.length);
+
+        const orderedPool =
+          order === 'LATEST'
+            ? [...fetched].sort((a, b) => b.createdAt - a.createdAt)
+            : fetched;
+
+        wordsRef.current = orderedPool;
+        setTotalCount(orderedPool.length);
         requeueRef.current = [];
+        setSessionHistory([]);
         setCardSerial(1);
         setIsFlipped(false);
+        latestCursorRef.current = 0;
 
-        const first = WordScheduler.pickNextWord(fetched, filter, []);
-        if (!first) {
+        if (orderedPool.length === 0) {
           setCurrentWord(null);
           setNextWord(null);
           return;
         }
-        recentIdsRef.current = [first.id];
-        const second =
-          fetched.length > 1
-            ? WordScheduler.pickNextWord(fetched, filter, [first.id])
-            : null;
+
+        let first: Word | null = null;
+        let second: Word | null = null;
+
+        if (order === 'LATEST') {
+          first = orderedPool[0];
+          latestCursorRef.current = 1;
+          if (orderedPool.length > 1) {
+            second = orderedPool[1];
+            latestCursorRef.current = 2;
+          }
+        } else {
+          first = WordScheduler.pickNextWord(orderedPool, filter, []);
+          if (first && orderedPool.length > 1) {
+            second = WordScheduler.pickNextWord(orderedPool, filter, [first.id]);
+          }
+        }
+
+        recentIdsRef.current = first ? [first.id] : [];
         setCurrentWord(first);
         setNextWord(second);
       } finally {
@@ -107,7 +153,7 @@ export function useStudySession({
       }
       ttsService.stop();
     };
-  }, [wordRepository, ttsService, filter]);
+  }, [wordRepository, ttsService, filter, order, folderId]);
 
   // Auto-TTS: 일반 모드에서 새 카드 등장 시 자동 발음 재생
   useEffect(() => {
@@ -121,7 +167,6 @@ export function useStudySession({
     if (!currentWord) return;
     setIsFlipped((prev) => {
       const nextFlipped = !prev;
-      // 역방향/Cloze 모드에서 정답 공개 시 Auto-TTS 실행
       if (
         nextFlipped &&
         settingsService.getAutoTts() &&
@@ -145,7 +190,6 @@ export function useStudySession({
         return;
       }
 
-      // 현재 카드의 좌/우 스와이프 결과를 망각곡선 + Leech 규칙으로 반영
       if (currentWord) {
         const now = Date.now();
         const evaluation = WordScheduler.evaluateSwipe(currentWord, direction, now);
@@ -163,6 +207,22 @@ export function useStudySession({
           w.id === updatedWord.id ? updatedWord : w
         );
 
+        // 세션 학습 기록에 최신 결과 반영 (동일 단어는 최상단으로 갱신)
+        setSessionHistory((prev) => {
+          const filtered = prev.filter((item) => item.wordId !== updatedWord.id);
+          return [
+            {
+              wordId: updatedWord.id,
+              word: updatedWord.word,
+              meaning: updatedWord.meaning,
+              star: updatedWord.star,
+              outcome: direction,
+              reviewedAt: now,
+            },
+            ...filtered,
+          ];
+        });
+
         void wordRepository.recordSwipeOutcome(updatedWord.id, {
           reviewCount: evaluation.reviewCount,
           lapseCount: evaluation.lapseCount,
@@ -172,7 +232,6 @@ export function useStudySession({
         });
 
         if (direction === 'left') {
-          // 5~8장 뒤에 세션 내 재출제 예약
           const offset = 5 + Math.floor(Math.random() * 4);
           requeueRef.current = requeueRef.current.filter(
             (e) => e.wordId !== updatedWord.id
@@ -192,7 +251,7 @@ export function useStudySession({
 
       const promoted = nextWord
         ? latestPool.find((w) => w.id === nextWord.id) ?? nextWord
-        : WordScheduler.pickNextWord(latestPool, filter, recentIdsRef.current);
+        : pickUpcomingWord(latestPool, nextSerial, recentIdsRef.current);
 
       if (!promoted) {
         return;
@@ -210,7 +269,6 @@ export function useStudySession({
     [
       cardSerial,
       currentWord,
-      filter,
       nextWord,
       pickUpcomingWord,
       showNotice,
@@ -219,12 +277,35 @@ export function useStudySession({
     ]
   );
 
+  const jumpToWord = useCallback(
+    (wordId: string) => {
+      const target = wordsRef.current.find((w) => w.id === wordId);
+      if (!target) return;
+
+      ttsService.stop();
+      setIsFlipped(false);
+
+      const nextSerial = cardSerial + 1;
+      const updatedRecent = [...recentIdsRef.current, target.id].slice(-3);
+      recentIdsRef.current = updatedRecent;
+
+      const upcoming = pickUpcomingWord(wordsRef.current, nextSerial + 1, updatedRecent);
+      setCurrentWord(target);
+      setNextWord(upcoming);
+      setCardSerial(nextSerial);
+    },
+    [cardSerial, pickUpcomingWord, ttsService]
+  );
+
   const updateCurrentStar = useCallback(
     (star: StarLevel) => {
       if (!currentWord || currentWord.star === star) return;
       const updated: Word = { ...currentWord, star, updatedAt: Date.now() };
       wordsRef.current = wordsRef.current.map((w) => (w.id === updated.id ? updated : w));
       setCurrentWord(updated);
+      setSessionHistory((prev) =>
+        prev.map((item) => (item.wordId === updated.id ? { ...item, star } : item))
+      );
       void wordRepository.updateStar(updated.id, star);
     },
     [currentWord, wordRepository]
@@ -268,8 +349,10 @@ export function useStudySession({
     cardSerial,
     isFlipped,
     statusNotice,
+    sessionHistory,
     flipCard,
     handleSwipe,
+    jumpToWord,
     updateCurrentStar,
     speakWord,
     speakExample,

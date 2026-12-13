@@ -1,21 +1,30 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '../../design-system/components/Button';
 import { ToggleSwitch } from '../../design-system/components/ToggleSwitch';
 import { useThemeColors } from '../../design-system/tokens/colors';
 import { cardShadow, radius, spacing } from '../../design-system/tokens/spacing';
 import { typography } from '../../design-system/tokens/typography';
-import { StudyFilter, StudyMode } from '../../domain/models/Word';
+import { StudyFilter, StudyMode, StudyOrder } from '../../domain/models/Word';
+import { FolderRepository } from '../../domain/ports/FolderRepository';
 import { SettingsService } from '../../domain/ports/SettingsService';
 import { WordRepository } from '../../domain/ports/WordRepository';
 import { useHomeStats } from './useHomeStats';
 
 export interface HomeScreenProps {
   wordRepository: WordRepository;
+  folderRepository: FolderRepository;
   settingsService: SettingsService;
-  onStartStudy: (filter: StudyFilter, mode: StudyMode) => void;
+  onStartStudy: (
+    filter: StudyFilter,
+    mode: StudyMode,
+    order: StudyOrder,
+    folderId?: string,
+    folderName?: string
+  ) => void;
+  onOpenFolders: (mode: StudyMode, order: StudyOrder) => void;
   onOpenAddWord: () => void;
   onOpenWordList: () => void;
   onOpenSettings: () => void;
@@ -23,8 +32,10 @@ export interface HomeScreenProps {
 
 export function HomeScreen({
   wordRepository,
+  folderRepository,
   settingsService,
   onStartStudy,
+  onOpenFolders,
   onOpenAddWord,
   onOpenWordList,
   onOpenSettings,
@@ -32,13 +43,16 @@ export function HomeScreen({
   const colors = useThemeColors();
   const {
     stats,
+    folders,
     dailyProgress,
     studyMode,
+    studyOrder,
+    setStudyOrder,
     isMeaningFirst,
     isClozeMode,
     setIsMeaningFirst,
     setIsClozeMode,
-  } = useHomeStats(wordRepository, settingsService);
+  } = useHomeStats(wordRepository, folderRepository, settingsService);
 
   const progressRatio = Math.min(
     1,
@@ -62,7 +76,7 @@ export function HomeScreen({
           </Text>
         </View>
 
-        {/* 오늘의 목표 카드 (v1.2) */}
+        {/* 오늘의 목표 카드 */}
         <View
           style={[
             styles.goalCard,
@@ -145,6 +159,78 @@ export function HomeScreen({
           </View>
         </View>
 
+        {/* 학습 순서 선택 (v1.3: 망각곡선 랜덤 vs 최신 등록순) */}
+        <View style={styles.section}>
+          <Text style={[typography.label, { color: colors.textSecondary, marginBottom: spacing.xs }]}>
+            학습 순서
+          </Text>
+          <View style={styles.orderRow}>
+            <Pressable
+              onPress={() => setStudyOrder('WEIGHTED_RANDOM')}
+              style={[
+                styles.orderButton,
+                {
+                  backgroundColor:
+                    studyOrder === 'WEIGHTED_RANDOM' ? colors.primary : colors.surface,
+                  borderColor:
+                    studyOrder === 'WEIGHTED_RANDOM' ? colors.primary : colors.border,
+                },
+              ]}
+            >
+              <Ionicons
+                name="shuffle"
+                size={16}
+                color={
+                  studyOrder === 'WEIGHTED_RANDOM' ? colors.primaryText : colors.textSecondary
+                }
+              />
+              <Text
+                style={[
+                  typography.label,
+                  {
+                    color:
+                      studyOrder === 'WEIGHTED_RANDOM'
+                        ? colors.primaryText
+                        : colors.textPrimary,
+                  },
+                ]}
+              >
+                망각곡선 랜덤
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => setStudyOrder('LATEST')}
+              style={[
+                styles.orderButton,
+                {
+                  backgroundColor:
+                    studyOrder === 'LATEST' ? colors.primary : colors.surface,
+                  borderColor:
+                    studyOrder === 'LATEST' ? colors.primary : colors.border,
+                },
+              ]}
+            >
+              <Ionicons
+                name="time-outline"
+                size={16}
+                color={studyOrder === 'LATEST' ? colors.primaryText : colors.textSecondary}
+              />
+              <Text
+                style={[
+                  typography.label,
+                  {
+                    color:
+                      studyOrder === 'LATEST' ? colors.primaryText : colors.textPrimary,
+                  },
+                ]}
+              >
+                최신 등록순
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+
         {/* 모드 스위치 */}
         <View style={styles.modeStack}>
           <ToggleSwitch
@@ -161,16 +247,62 @@ export function HomeScreen({
           />
         </View>
 
+        {/* 폴더별 학습 (v1.3) */}
+        <View style={styles.section}>
+          <View style={styles.sectionHeaderRow}>
+            <Text style={[typography.label, { color: colors.textSecondary }]}>
+              폴더별 학습 ({folders.length})
+            </Text>
+            <Pressable onPress={() => onOpenFolders(studyMode, studyOrder)} hitSlop={8}>
+              <Text style={[typography.caption, { color: colors.primary }]}>
+                전체 폴더 보기 →
+              </Text>
+            </Pressable>
+          </View>
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.folderStrip}
+          >
+            {folders.slice(0, 10).map((f) => (
+              <Pressable
+                key={f.id}
+                onPress={() =>
+                  onStartStudy('ALL_RANDOM', studyMode, studyOrder, f.id, f.name)
+                }
+                disabled={f.wordCount === 0}
+                style={({ pressed }) => [
+                  styles.folderChip,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                    opacity: f.wordCount === 0 ? 0.5 : pressed ? 0.75 : 1,
+                  },
+                ]}
+              >
+                <Ionicons name="folder-outline" size={16} color={colors.primary} />
+                <Text style={[typography.label, { color: colors.textPrimary }]}>
+                  {f.name}
+                </Text>
+                <Text style={[typography.caption, { color: colors.textSecondary }]}>
+                  {f.wordCount}개
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+
         {/* 학습 시작 버튼 4종 */}
         <View style={styles.section}>
           <Text style={[typography.label, { color: colors.textSecondary, marginBottom: spacing.sm }]}>
-            학습 시작
+            전체 · 별점별 학습
           </Text>
           <View style={styles.buttonStack}>
             <Button
-              label="전체 랜덤 학습"
+              label={studyOrder === 'LATEST' ? '최신 등록순 전체 학습' : '전체 랜덤 학습'}
               rightText={`${stats.total}개`}
-              onPress={() => onStartStudy('ALL_RANDOM', studyMode)}
+              onPress={() => onStartStudy('ALL_RANDOM', studyMode, studyOrder)}
               disabled={stats.total === 0}
               fullWidth
             />
@@ -178,7 +310,7 @@ export function HomeScreen({
               label="★ 1 단어만 보기"
               rightText={`${stats.star1}개`}
               variant="secondary"
-              onPress={() => onStartStudy('STAR_1', studyMode)}
+              onPress={() => onStartStudy('STAR_1', studyMode, studyOrder)}
               disabled={stats.star1 === 0}
               fullWidth
             />
@@ -186,7 +318,7 @@ export function HomeScreen({
               label="★★ 2 단어만 보기"
               rightText={`${stats.star2}개`}
               variant="secondary"
-              onPress={() => onStartStudy('STAR_2', studyMode)}
+              onPress={() => onStartStudy('STAR_2', studyMode, studyOrder)}
               disabled={stats.star2 === 0}
               fullWidth
             />
@@ -194,7 +326,7 @@ export function HomeScreen({
               label="★★★ 3 단어만 보기"
               rightText={`${stats.star3}개`}
               variant="secondary"
-              onPress={() => onStartStudy('STAR_3', studyMode)}
+              onPress={() => onStartStudy('STAR_3', studyMode, studyOrder)}
               disabled={stats.star3 === 0}
               fullWidth
             />
@@ -207,13 +339,22 @@ export function HomeScreen({
             단어장 관리
           </Text>
           <View style={styles.buttonStack}>
-            <Button
-              label="새 단어 등록"
-              variant="outline"
-              onPress={onOpenAddWord}
-              leftIcon={<Ionicons name="add-circle-outline" size={20} color={colors.textPrimary} />}
-              fullWidth
-            />
+            <View style={styles.bottomRow}>
+              <Button
+                label="새 단어 등록"
+                variant="outline"
+                onPress={onOpenAddWord}
+                leftIcon={<Ionicons name="add-circle-outline" size={18} color={colors.textPrimary} />}
+                style={styles.flexOne}
+              />
+              <Button
+                label="폴더 관리"
+                variant="outline"
+                onPress={() => onOpenFolders(studyMode, studyOrder)}
+                leftIcon={<Ionicons name="folder-outline" size={18} color={colors.textPrimary} />}
+                style={styles.flexOne}
+              />
+            </View>
             <View style={styles.bottomRow}>
               <Button
                 label="단어 목록"
@@ -291,11 +432,44 @@ const styles = StyleSheet.create({
     width: 1,
     height: 32,
   },
+  orderRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  orderButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    paddingVertical: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
   modeStack: {
     gap: spacing.sm,
   },
   section: {
     gap: spacing.xs,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing.xs,
+  },
+  folderStrip: {
+    gap: spacing.sm,
+    paddingVertical: 2,
+  },
+  folderChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
   },
   buttonStack: {
     gap: spacing.md,

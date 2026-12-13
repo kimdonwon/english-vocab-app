@@ -12,11 +12,13 @@ import {
   ImportMode,
   ImportResult,
   SwipeOutcomeInput,
+  UNASSIGNED_FOLDER_FILTER,
   WordRepository,
 } from '../../domain/ports/WordRepository';
 
 interface WordDbRow {
   id: string;
+  folder_id: string | null;
   word: string;
   meaning: string;
   example_en: string;
@@ -35,6 +37,7 @@ function mapRowToWord(row: WordDbRow): Word {
   const star: StarLevel = row.star === 2 || row.star === 3 ? row.star : 1;
   return {
     id: row.id,
+    folderId: row.folder_id ?? null,
     word: row.word,
     meaning: row.meaning,
     exampleEn: row.example_en,
@@ -60,18 +63,27 @@ export class SqliteWordRepository implements WordRepository {
     return rows.map(mapRowToWord);
   }
 
-  async getByFilter(filter: StudyFilter): Promise<Word[]> {
-    if (filter === 'ALL_RANDOM') {
-      return this.getAll();
+  async getByFilter(filter: StudyFilter, folderId?: string): Promise<Word[]> {
+    const clauses: string[] = [];
+    const params: (string | number)[] = [];
+
+    if (filter !== 'ALL_RANDOM') {
+      const starVal: StarLevel = filter === 'STAR_1' ? 1 : filter === 'STAR_2' ? 2 : 3;
+      clauses.push('star = ?');
+      params.push(starVal);
     }
-    const starMap: Record<Exclude<StudyFilter, 'ALL_RANDOM'>, StarLevel> = {
-      STAR_1: 1,
-      STAR_2: 2,
-      STAR_3: 3,
-    };
+
+    if (folderId === UNASSIGNED_FOLDER_FILTER) {
+      clauses.push('folder_id IS NULL');
+    } else if (folderId) {
+      clauses.push('folder_id = ?');
+      params.push(folderId);
+    }
+
+    const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
     const rows = await this.db.getAllAsync<WordDbRow>(
-      'SELECT * FROM words WHERE star = ?;',
-      [starMap[filter]]
+      `SELECT * FROM words ${where} ORDER BY created_at DESC;`,
+      params
     );
     return rows.map(mapRowToWord);
   }
@@ -96,39 +108,33 @@ export class SqliteWordRepository implements WordRepository {
     return row ? mapRowToWord(row) : null;
   }
 
-  async search(query: string, star?: StarLevel): Promise<Word[]> {
+  async search(query: string, star?: StarLevel, folderId?: string): Promise<Word[]> {
     const trimmed = query.trim();
-    const pattern = `%${trimmed}%`;
-
-    if (trimmed && star) {
-      const rows = await this.db.getAllAsync<WordDbRow>(
-        `SELECT * FROM words
-         WHERE star = ? AND (word LIKE ? COLLATE NOCASE OR meaning LIKE ?)
-         ORDER BY updated_at DESC;`,
-        [star, pattern, pattern]
-      );
-      return rows.map(mapRowToWord);
-    }
-
-    if (trimmed) {
-      const rows = await this.db.getAllAsync<WordDbRow>(
-        `SELECT * FROM words
-         WHERE word LIKE ? COLLATE NOCASE OR meaning LIKE ?
-         ORDER BY updated_at DESC;`,
-        [pattern, pattern]
-      );
-      return rows.map(mapRowToWord);
-    }
+    const clauses: string[] = [];
+    const params: (string | number)[] = [];
 
     if (star) {
-      const rows = await this.db.getAllAsync<WordDbRow>(
-        'SELECT * FROM words WHERE star = ? ORDER BY updated_at DESC;',
-        [star]
-      );
-      return rows.map(mapRowToWord);
+      clauses.push('star = ?');
+      params.push(star);
+    }
+    if (folderId === UNASSIGNED_FOLDER_FILTER) {
+      clauses.push('folder_id IS NULL');
+    } else if (folderId) {
+      clauses.push('folder_id = ?');
+      params.push(folderId);
+    }
+    if (trimmed) {
+      const pattern = `%${trimmed}%`;
+      clauses.push('(word LIKE ? COLLATE NOCASE OR meaning LIKE ?)');
+      params.push(pattern, pattern);
     }
 
-    return this.getAll();
+    const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    const rows = await this.db.getAllAsync<WordDbRow>(
+      `SELECT * FROM words ${where} ORDER BY created_at DESC;`,
+      params
+    );
+    return rows.map(mapRowToWord);
   }
 
   async getStats(): Promise<WordStats> {
@@ -159,6 +165,7 @@ export class SqliteWordRepository implements WordRepository {
     const now = Date.now();
     const word: Word = {
       id: Crypto.randomUUID(),
+      folderId: input.folderId ?? null,
       word: input.word.trim(),
       meaning: input.meaning.trim(),
       exampleEn: (input.exampleEn ?? '').trim(),
@@ -175,12 +182,13 @@ export class SqliteWordRepository implements WordRepository {
 
     await this.db.runAsync(
       `INSERT INTO words (
-        id, word, meaning, example_en, example_ko,
+        id, folder_id, word, meaning, example_en, example_ko,
         star, example_source, review_count, lapse_count, last_reviewed_at, next_review_at,
         created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
       [
         word.id,
+        word.folderId,
         word.word,
         word.meaning,
         word.exampleEn,
@@ -206,6 +214,7 @@ export class SqliteWordRepository implements WordRepository {
     const now = Date.now();
     const updated: Word = {
       ...existing,
+      folderId: input.folderId !== undefined ? input.folderId : existing.folderId,
       word: input.word.trim(),
       meaning: input.meaning.trim(),
       exampleEn: input.exampleEn.trim(),
@@ -217,10 +226,11 @@ export class SqliteWordRepository implements WordRepository {
 
     await this.db.runAsync(
       `UPDATE words
-       SET word = ?, meaning = ?, example_en = ?, example_ko = ?,
+       SET folder_id = ?, word = ?, meaning = ?, example_en = ?, example_ko = ?,
            star = ?, example_source = ?, updated_at = ?
        WHERE id = ?;`,
       [
+        updated.folderId,
         updated.word,
         updated.meaning,
         updated.exampleEn,
@@ -238,6 +248,13 @@ export class SqliteWordRepository implements WordRepository {
     await this.db.runAsync(
       'UPDATE words SET star = ?, updated_at = ? WHERE id = ?;',
       [star, Date.now(), id]
+    );
+  }
+
+  async moveToFolder(id: string, folderId: string | null): Promise<void> {
+    await this.db.runAsync(
+      'UPDATE words SET folder_id = ?, updated_at = ? WHERE id = ?;',
+      [folderId, Date.now(), id]
     );
   }
 
@@ -284,15 +301,15 @@ export class SqliteWordRepository implements WordRepository {
     const sql =
       mode === 'overwrite'
         ? `INSERT OR REPLACE INTO words (
-            id, word, meaning, example_en, example_ko,
+            id, folder_id, word, meaning, example_en, example_ko,
             star, example_source, review_count, lapse_count, last_reviewed_at, next_review_at,
             created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
         : `INSERT OR IGNORE INTO words (
-            id, word, meaning, example_en, example_ko,
+            id, folder_id, word, meaning, example_en, example_ko,
             star, example_source, review_count, lapse_count, last_reviewed_at, next_review_at,
             created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`;
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`;
 
     await this.db.withTransactionAsync(async () => {
       const stmt = await this.db.prepareAsync(sql);
@@ -300,6 +317,7 @@ export class SqliteWordRepository implements WordRepository {
         for (const item of words) {
           const result = await stmt.executeAsync([
             item.id,
+            item.folderId ?? null,
             item.word,
             item.meaning,
             item.exampleEn,

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert } from 'react-native';
-import { StarLevel } from '../../domain/models/Word';
+import { Alert, Platform } from 'react-native';
+import { FolderWithCount, StarLevel } from '../../domain/models/Word';
 import { ExampleGenerator } from '../../domain/ports/ExampleGenerator';
+import { FolderRepository } from '../../domain/ports/FolderRepository';
 import { WordRepository } from '../../domain/ports/WordRepository';
 
 export interface UseWordFormParams {
   wordRepository: WordRepository;
+  folderRepository: FolderRepository;
   exampleGenerator: ExampleGenerator;
   editWordId?: string;
   onSaved: () => void;
@@ -13,6 +15,7 @@ export interface UseWordFormParams {
 
 export function useWordForm({
   wordRepository,
+  folderRepository,
   exampleGenerator,
   editWordId,
   onSaved,
@@ -24,6 +27,8 @@ export function useWordForm({
   const [exampleEn, setExampleEn] = useState('');
   const [exampleKo, setExampleKo] = useState('');
   const [star, setStar] = useState<StarLevel>(1);
+  const [folderId, setFolderId] = useState<string | null>(null);
+  const [folders, setFolders] = useState<FolderWithCount[]>([]);
   const [exampleSource, setExampleSource] = useState<'manual' | 'ai'>('manual');
 
   const [loading, setLoading] = useState(isEditMode);
@@ -34,14 +39,16 @@ export function useWordForm({
   const canGenerateExample = exampleGenerator.isAvailable();
 
   useEffect(() => {
-    if (!editWordId) {
-      setLoading(false);
-      return;
-    }
-
     let active = true;
     (async () => {
       try {
+        const folderRes = await folderRepository.getAllWithCounts();
+        if (!active) return;
+        setFolders(folderRes.folders);
+
+        if (!editWordId) {
+          return;
+        }
         const existing = await wordRepository.getById(editWordId);
         if (!active) return;
         if (existing) {
@@ -50,6 +57,7 @@ export function useWordForm({
           setExampleEn(existing.exampleEn);
           setExampleKo(existing.exampleKo);
           setStar(existing.star);
+          setFolderId(existing.folderId);
           setExampleSource(existing.exampleSource);
         } else {
           setErrorMessage('수정할 단어를 찾을 수 없습니다.');
@@ -62,7 +70,7 @@ export function useWordForm({
     return () => {
       active = false;
     };
-  }, [editWordId, wordRepository]);
+  }, [editWordId, wordRepository, folderRepository]);
 
   const performSave = useCallback(async () => {
     setSaving(true);
@@ -74,6 +82,7 @@ export function useWordForm({
           exampleEn: exampleEn.trim(),
           exampleKo: exampleKo.trim(),
           star,
+          folderId,
           exampleSource,
         });
       } else {
@@ -83,6 +92,7 @@ export function useWordForm({
           exampleEn: exampleEn.trim(),
           exampleKo: exampleKo.trim(),
           star,
+          folderId,
           exampleSource,
         });
       }
@@ -92,7 +102,7 @@ export function useWordForm({
     } finally {
       setSaving(false);
     }
-  }, [editWordId, word, meaning, exampleEn, exampleKo, star, exampleSource, wordRepository, onSaved]);
+  }, [editWordId, word, meaning, exampleEn, exampleKo, star, folderId, exampleSource, wordRepository, onSaved]);
 
   const handleSubmit = useCallback(async () => {
     setErrorMessage(null);
@@ -110,6 +120,16 @@ export function useWordForm({
 
     const duplicate = await wordRepository.findByWord(trimmedWord);
     if (duplicate && duplicate.id !== editWordId) {
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        if (
+          window.confirm(
+            `"${duplicate.word}" 단어가 이미 단어장에 등록되어 있습니다. 그래도 저장할까요?`
+          )
+        ) {
+          await performSave();
+        }
+        return;
+      }
       Alert.alert(
         '중복 단어 확인',
         `"${duplicate.word}" 단어가 이미 단어장에 등록되어 있습니다. 그래도 저장할까요?`,
@@ -152,6 +172,9 @@ export function useWordForm({
     setExampleKo,
     star,
     setStar,
+    folderId,
+    setFolderId,
+    folders,
     loading,
     saving,
     errorMessage,

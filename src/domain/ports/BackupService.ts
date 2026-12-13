@@ -1,6 +1,11 @@
-import { Word } from '../models/Word';
+import { Folder, Word } from '../models/Word';
+
+export interface BackupPayload {
+  folders: Folder[];
+  words: Word[];
+}
 
 export interface BackupService {
-  exportWords(words: Word[]): Promise<{ fileUri: string; count: number }>;
-  pickBackupWords(): Promise<Word[] | null>;
+  exportBackup(payload: BackupPayload): Promise<{ fileUri: string; count: number }>;
+  pickBackupPayload(): Promise<BackupPayload | null>;
 }

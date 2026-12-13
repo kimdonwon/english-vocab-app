@@ -4,7 +4,9 @@ import React, { useCallback, useState } from 'react';
 import {
   Alert,
   FlatList,
+  Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -16,12 +18,14 @@ import { StarRating } from '../../design-system/components/StarRating';
 import { useThemeColors } from '../../design-system/tokens/colors';
 import { radius, spacing } from '../../design-system/tokens/spacing';
 import { typography } from '../../design-system/tokens/typography';
-import { StarLevel, Word } from '../../domain/models/Word';
+import { FolderWithCount, StarLevel, Word } from '../../domain/models/Word';
+import { FolderRepository } from '../../domain/ports/FolderRepository';
 import { TtsService } from '../../domain/ports/TtsService';
-import { WordRepository } from '../../domain/ports/WordRepository';
+import { UNASSIGNED_FOLDER_FILTER, WordRepository } from '../../domain/ports/WordRepository';
 
 export interface WordListScreenProps {
   wordRepository: WordRepository;
+  folderRepository: FolderRepository;
   ttsService: TtsService;
   onBack: () => void;
   onAddWord: () => void;
@@ -37,6 +41,7 @@ const STAR_FILTERS: readonly { label: string; value?: StarLevel }[] = [
 
 export function WordListScreen({
   wordRepository,
+  folderRepository,
   ttsService,
   onBack,
   onAddWord,
@@ -45,18 +50,24 @@ export function WordListScreen({
   const colors = useThemeColors();
   const [query, setQuery] = useState('');
   const [starFilter, setStarFilter] = useState<StarLevel | undefined>(undefined);
+  const [folderFilter, setFolderFilter] = useState<string | undefined>(undefined);
+  const [folders, setFolders] = useState<FolderWithCount[]>([]);
   const [words, setWords] = useState<Word[]>([]);
   const [loading, setLoading] = useState(true);
 
   const loadWords = useCallback(async () => {
     setLoading(true);
     try {
-      const list = await wordRepository.search(query, starFilter);
+      const [list, folderRes] = await Promise.all([
+        wordRepository.search(query, starFilter, folderFilter),
+        folderRepository.getAllWithCounts(),
+      ]);
       setWords(list);
+      setFolders(folderRes.folders);
     } finally {
       setLoading(false);
     }
-  }, [wordRepository, query, starFilter]);
+  }, [wordRepository, folderRepository, query, starFilter, folderFilter]);
 
   useFocusEffect(
     useCallback(() => {
@@ -66,15 +77,22 @@ export function WordListScreen({
 
   const handleDelete = useCallback(
     (item: Word) => {
+      const doDelete = async () => {
+        await wordRepository.delete(item.id);
+        setWords((prev) => prev.filter((w) => w.id !== item.id));
+      };
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        if (window.confirm(`"${item.word}" 단어를 삭제할까요?`)) {
+          void doDelete();
+        }
+        return;
+      }
       Alert.alert('단어 삭제', `"${item.word}" 단어를 삭제할까요?`, [
         { text: '취소', style: 'cancel' },
         {
           text: '삭제',
           style: 'destructive',
-          onPress: async () => {
-            await wordRepository.delete(item.id);
-            setWords((prev) => prev.filter((w) => w.id !== item.id));
-          },
+          onPress: () => void doDelete(),
         },
       ]);
     },
@@ -211,6 +229,84 @@ export function WordListScreen({
             );
           })}
         </View>
+
+        {/* 폴더 필터 칩 (v1.3) */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filterRow}
+        >
+          <Pressable
+            onPress={() => setFolderFilter(undefined)}
+            style={[
+              styles.filterChip,
+              {
+                backgroundColor: folderFilter === undefined ? colors.primary : colors.surface,
+                borderColor: folderFilter === undefined ? colors.primary : colors.border,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                typography.caption,
+                { color: folderFilter === undefined ? colors.primaryText : colors.textSecondary },
+              ]}
+            >
+              모든 폴더
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setFolderFilter(UNASSIGNED_FOLDER_FILTER)}
+            style={[
+              styles.filterChip,
+              {
+                backgroundColor:
+                  folderFilter === UNASSIGNED_FOLDER_FILTER ? colors.primary : colors.surface,
+                borderColor:
+                  folderFilter === UNASSIGNED_FOLDER_FILTER ? colors.primary : colors.border,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                typography.caption,
+                {
+                  color:
+                    folderFilter === UNASSIGNED_FOLDER_FILTER
+                      ? colors.primaryText
+                      : colors.textSecondary,
+                },
+              ]}
+            >
+              미분류
+            </Text>
+          </Pressable>
+          {folders.map((f) => {
+            const active = folderFilter === f.id;
+            return (
+              <Pressable
+                key={f.id}
+                onPress={() => setFolderFilter(f.id)}
+                style={[
+                  styles.filterChip,
+                  {
+                    backgroundColor: active ? colors.primary : colors.surface,
+                    borderColor: active ? colors.primary : colors.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    typography.caption,
+                    { color: active ? colors.primaryText : colors.textSecondary },
+                  ]}
+                >
+                  {f.name} ({f.wordCount})
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
       </View>
 
       {!loading && words.length === 0 ? (

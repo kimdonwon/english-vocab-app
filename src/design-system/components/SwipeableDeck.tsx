@@ -17,6 +17,8 @@ import { typography } from '../tokens/typography';
 const SCREEN_WIDTH = Dimensions.get('window').width;
 const SWIPE_DISTANCE_THRESHOLD = SCREEN_WIDTH * 0.25;
 const SWIPE_VELOCITY_THRESHOLD = 650;
+const SWIPE_UP_DISTANCE_THRESHOLD = 70;
+const SWIPE_UP_VELOCITY_THRESHOLD = 650;
 
 export type SwipeDirection = 'left' | 'right';
 
@@ -25,6 +27,7 @@ export interface SwipeableDeckProps {
   currentCard: React.ReactNode;
   nextCard?: React.ReactNode | null;
   onSwipeComplete: (direction: SwipeDirection) => void;
+  onSwipeUp?: () => void;
   disabled?: boolean;
   leftLabel?: string;
   rightLabel?: string;
@@ -35,6 +38,7 @@ export function SwipeableDeck({
   currentCard,
   nextCard = null,
   onSwipeComplete,
+  onSwipeUp,
   disabled = false,
   leftLabel = '다시 보기',
   rightLabel = '암기 완료',
@@ -44,7 +48,6 @@ export function SwipeableDeck({
   const translateY = useSharedValue(0);
   const isAnimatingOut = useSharedValue(false);
 
-  // 새 카드로 교체되면 즉시 원점 복구 (뒤 카드가 이미 scale 1로 올라온 상태라 60fps 자연 전환)
   useEffect(() => {
     translateX.value = 0;
     translateY.value = 0;
@@ -53,19 +56,40 @@ export function SwipeableDeck({
 
   const panGesture = Gesture.Pan()
     .enabled(!disabled)
-    .activeOffsetX([-12, 12])
-    .failOffsetY([-20, 20])
+    .minDistance(10)
     .onUpdate((event) => {
       if (isAnimatingOut.value) {
         return;
       }
-      translateX.value = event.translationX;
-      translateY.value = event.translationY * 0.12;
+      const isVerticalUp =
+        event.translationY < 0 &&
+        Math.abs(event.translationY) > Math.abs(event.translationX) * 1.25;
+
+      if (isVerticalUp && onSwipeUp) {
+        translateX.value = event.translationX * 0.15;
+        translateY.value = Math.max(event.translationY * 0.3, -60);
+      } else {
+        translateX.value = event.translationX;
+        translateY.value = event.translationY * 0.12;
+      }
     })
     .onEnd((event) => {
       if (isAnimatingOut.value) {
         return;
       }
+
+      const isVerticalUp =
+        Math.abs(event.translationY) > Math.abs(event.translationX) * 1.25 &&
+        (event.translationY < -SWIPE_UP_DISTANCE_THRESHOLD ||
+          event.velocityY < -SWIPE_UP_VELOCITY_THRESHOLD);
+
+      if (isVerticalUp && onSwipeUp) {
+        translateX.value = withSpring(0, { damping: 18, stiffness: 220 });
+        translateY.value = withSpring(0, { damping: 18, stiffness: 220 });
+        runOnJS(onSwipeUp)();
+        return;
+      }
+
       const swipedFarEnough = Math.abs(event.translationX) > SWIPE_DISTANCE_THRESHOLD;
       const flickedFastEnough = Math.abs(event.velocityX) > SWIPE_VELOCITY_THRESHOLD;
 

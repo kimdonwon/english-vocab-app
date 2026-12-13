@@ -1,7 +1,8 @@
 import * as SQLite from 'expo-sqlite';
 
 const DB_NAME = 'my_vocab_app.db';
-const CURRENT_DB_VERSION = 2;
+const CURRENT_DB_VERSION = 3;
+const WORDS_PER_FOLDER = 30;
 
 interface SeedWordRow {
   id: string;
@@ -22,6 +23,14 @@ interface SeedWordRow {
 let dbInstance: SQLite.SQLiteDatabase | null = null;
 let initPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 
+function formatDayFolder(index: number): { id: string; name: string } {
+  const num = String(index + 1).padStart(2, '0');
+  return {
+    id: `folder-day-${num}`,
+    name: `Day ${num}`,
+  };
+}
+
 async function runMigrations(db: SQLite.SQLiteDatabase): Promise<void> {
   await db.execAsync('PRAGMA journal_mode = WAL;');
 
@@ -30,8 +39,16 @@ async function runMigrations(db: SQLite.SQLiteDatabase): Promise<void> {
 
   if (currentVersion < 1) {
     await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS folders (
+        id TEXT PRIMARY KEY NOT NULL,
+        name TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+
       CREATE TABLE IF NOT EXISTS words (
         id TEXT PRIMARY KEY NOT NULL,
+        folder_id TEXT DEFAULT NULL,
         word TEXT NOT NULL,
         meaning TEXT NOT NULL,
         example_en TEXT NOT NULL DEFAULT '',
@@ -49,6 +66,7 @@ async function runMigrations(db: SQLite.SQLiteDatabase): Promise<void> {
       CREATE INDEX IF NOT EXISTS idx_words_star ON words(star);
       CREATE INDEX IF NOT EXISTS idx_words_word ON words(word COLLATE NOCASE);
       CREATE INDEX IF NOT EXISTS idx_words_next_review ON words(next_review_at);
+      CREATE INDEX IF NOT EXISTS idx_words_folder ON words(folder_id);
 
       CREATE TABLE IF NOT EXISTS app_settings (
         key TEXT PRIMARY KEY NOT NULL,
@@ -57,9 +75,28 @@ async function runMigrations(db: SQLite.SQLiteDatabase): Promise<void> {
 
       PRAGMA user_version = ${CURRENT_DB_VERSION};
     `);
-  } else if (currentVersion < 2) {
+    return;
+  }
+
+  if (currentVersion < 2) {
     await db.execAsync(`
       ALTER TABLE words ADD COLUMN lapse_count INTEGER NOT NULL DEFAULT 0;
+      PRAGMA user_version = 2;
+    `);
+  }
+
+  if (currentVersion < 3) {
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS folders (
+        id TEXT PRIMARY KEY NOT NULL,
+        name TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+
+      ALTER TABLE words ADD COLUMN folder_id TEXT DEFAULT NULL;
+      CREATE INDEX IF NOT EXISTS idx_words_folder ON words(folder_id);
+
       PRAGMA user_version = ${CURRENT_DB_VERSION};
     `);
   }
@@ -80,20 +117,39 @@ async function seedInitialWordsIfEmpty(db: SQLite.SQLiteDatabase): Promise<void>
   }
 
   const now = Date.now();
+  const folderCount = Math.ceil(seedWords.length / WORDS_PER_FOLDER);
+
   await db.withTransactionAsync(async () => {
-    const stmt = await db.prepareAsync(`
+    const folderStmt = await db.prepareAsync(
+      'INSERT OR IGNORE INTO folders (id, name, created_at, updated_at) VALUES (?, ?, ?, ?);'
+    );
+    try {
+      for (let i = 0; i < folderCount; i++) {
+        const f = formatDayFolder(i);
+        await folderStmt.executeAsync([f.id, f.name, now + i, now + i]);
+      }
+    } finally {
+      await folderStmt.finalizeAsync();
+    }
+
+    const wordStmt = await db.prepareAsync(`
       INSERT OR IGNORE INTO words (
-        id, word, meaning, example_en, example_ko,
+        id, folder_id, word, meaning, example_en, example_ko,
         star, example_source, review_count, lapse_count, last_reviewed_at, next_review_at,
         created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
     `);
     try {
-      for (const item of seedWords) {
+      for (let idx = 0; idx < seedWords.length; idx++) {
+        const item = seedWords[idx];
+        const f = formatDayFolder(Math.floor(idx / WORDS_PER_FOLDER));
         const star = item.star === 2 || item.star === 3 ? item.star : 1;
         const source = item.exampleSource === 'ai' ? 'ai' : 'manual';
-        await stmt.executeAsync([
+        // 초기 단어들도 순서를 유지하도록 createdAt에 미세 오프셋 부여
+        const createdAt = (item.createdAt ?? now) + idx;
+        await wordStmt.executeAsync([
           item.id,
+          f.id,
           item.word,
           item.meaning,
           item.exampleEn ?? '',
@@ -104,12 +160,59 @@ async function seedInitialWordsIfEmpty(db: SQLite.SQLiteDatabase): Promise<void>
           item.lapseCount ?? 0,
           item.lastReviewedAt ?? null,
           item.nextReviewAt ?? null,
-          item.createdAt ?? now,
-          item.updatedAt ?? now,
+          createdAt,
+          item.updatedAt ?? createdAt,
         ]);
       }
     } finally {
-      await stmt.finalizeAsync();
+      await wordStmt.finalizeAsync();
+    }
+  });
+}
+
+async function autoPartitionExistingWordsIfNoFolders(
+  db: SQLite.SQLiteDatabase
+): Promise<void> {
+  const folderRow = await db.getFirstAsync<{ count: number }>(
+    'SELECT COUNT(*) as count FROM folders;'
+  );
+  if ((folderRow?.count ?? 0) > 0) {
+    return;
+  }
+
+  const wordRows = await db.getAllAsync<{ id: string }>(
+    'SELECT id FROM words WHERE folder_id IS NULL ORDER BY created_at ASC, rowid ASC;'
+  );
+  if (wordRows.length === 0) {
+    return;
+  }
+
+  const now = Date.now();
+  const folderCount = Math.ceil(wordRows.length / WORDS_PER_FOLDER);
+
+  await db.withTransactionAsync(async () => {
+    const folderStmt = await db.prepareAsync(
+      'INSERT OR IGNORE INTO folders (id, name, created_at, updated_at) VALUES (?, ?, ?, ?);'
+    );
+    try {
+      for (let i = 0; i < folderCount; i++) {
+        const f = formatDayFolder(i);
+        await folderStmt.executeAsync([f.id, f.name, now + i, now + i]);
+      }
+    } finally {
+      await folderStmt.finalizeAsync();
+    }
+
+    const updateStmt = await db.prepareAsync(
+      'UPDATE words SET folder_id = ? WHERE id = ?;'
+    );
+    try {
+      for (let idx = 0; idx < wordRows.length; idx++) {
+        const f = formatDayFolder(Math.floor(idx / WORDS_PER_FOLDER));
+        await updateStmt.executeAsync([f.id, wordRows[idx].id]);
+      }
+    } finally {
+      await updateStmt.finalizeAsync();
     }
   });
 }
@@ -123,6 +226,7 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
       const db = await SQLite.openDatabaseAsync(DB_NAME);
       await runMigrations(db);
       await seedInitialWordsIfEmpty(db);
+      await autoPartitionExistingWordsIfNoFolders(db);
       dbInstance = db;
       return db;
     })();

@@ -1,8 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
-import React from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  Modal,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button } from '../../design-system/components/Button';
 import { EmptyState } from '../../design-system/components/EmptyState';
 import { FlashcardView } from '../../design-system/components/FlashcardView';
 import { StarRating } from '../../design-system/components/StarRating';
@@ -10,7 +17,12 @@ import { SwipeableDeck } from '../../design-system/components/SwipeableDeck';
 import { useThemeColors } from '../../design-system/tokens/colors';
 import { radius, spacing } from '../../design-system/tokens/spacing';
 import { typography } from '../../design-system/tokens/typography';
-import { StudyFilter, StudyMode } from '../../domain/models/Word';
+import {
+  SessionHistoryItem,
+  StudyFilter,
+  StudyMode,
+  StudyOrder,
+} from '../../domain/models/Word';
 import { SettingsService } from '../../domain/ports/SettingsService';
 import { TtsService } from '../../domain/ports/TtsService';
 import { WordRepository } from '../../domain/ports/WordRepository';
@@ -22,6 +34,9 @@ export interface StudyScreenProps {
   settingsService: SettingsService;
   filter: StudyFilter;
   mode: StudyMode;
+  order: StudyOrder;
+  folderId?: string;
+  folderName?: string;
   onClose: () => void;
 }
 
@@ -31,10 +46,14 @@ export function StudyScreen({
   settingsService,
   filter,
   mode,
+  order,
+  folderId,
+  folderName,
   onClose,
 }: StudyScreenProps) {
   const colors = useThemeColors();
   const isMeaningFirst = mode === 'MEANING_FIRST';
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const {
     loading,
@@ -46,12 +65,22 @@ export function StudyScreen({
     cardSerial,
     isFlipped,
     statusNotice,
+    sessionHistory,
     flipCard,
     handleSwipe,
+    jumpToWord,
     updateCurrentStar,
     speakWord,
     speakExample,
-  } = useStudySession({ wordRepository, ttsService, settingsService, filter, mode });
+  } = useStudySession({
+    wordRepository,
+    ttsService,
+    settingsService,
+    filter,
+    mode,
+    order,
+    folderId,
+  });
 
   if (loading) {
     return (
@@ -66,17 +95,69 @@ export function StudyScreen({
       <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
         <EmptyState
           title="학습할 단어가 없습니다"
-          description="해당 별점에 등록된 단어가 없습니다. 새 단어를 추가하거나 다른 필터를 선택해 보세요."
-          actionLabel="홈으로 돌아가기"
+          description="선택한 조건에 해당하는 단어가 없습니다. 새 단어를 추가하거나 다른 폴더/필터를 선택해 보세요."
+          actionLabel="돌아가기"
           onAction={onClose}
         />
       </SafeAreaView>
     );
   }
 
+  const renderHistoryItem = ({ item }: { item: SessionHistoryItem }) => {
+    const isMemorized = item.outcome === 'right';
+    return (
+      <Pressable
+        onPress={() => {
+          jumpToWord(item.wordId);
+          setHistoryOpen(false);
+        }}
+        style={({ pressed }) => [
+          styles.historyRow,
+          {
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+            opacity: pressed ? 0.75 : 1,
+          },
+        ]}
+      >
+        <View style={styles.historyMain}>
+          <View style={styles.historyTop}>
+            <Text style={[typography.titleSmall, { color: colors.textPrimary }]}>
+              {item.word}
+            </Text>
+            <View
+              style={[
+                styles.outcomePill,
+                {
+                  backgroundColor: isMemorized ? colors.successSoft : colors.dangerSoft,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  typography.caption,
+                  { color: isMemorized ? colors.success : colors.danger },
+                ]}
+              >
+                {isMemorized ? '암기 완료' : '다시 보기'}
+              </Text>
+            </View>
+          </View>
+          <Text
+            numberOfLines={1}
+            style={[typography.body, { color: colors.textSecondary, marginTop: 2 }]}
+          >
+            {item.meaning}
+          </Text>
+        </View>
+        <StarRating value={item.star} readonly size={15} />
+      </Pressable>
+    );
+  };
+
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
-      {/* 상단 바 */}
+      {/* 상단 바: 닫기 + 진행 카운터/폴더명 (별점은 하단으로 이동) */}
       <View style={styles.topBar}>
         <Pressable
           onPress={onClose}
@@ -88,11 +169,20 @@ export function StudyScreen({
           <Ionicons name="close" size={24} color={colors.textPrimary} />
         </Pressable>
 
-        <Text style={[typography.label, { color: colors.textSecondary }]}>
-          {cardSerial}번째 · 총 {totalCount.toLocaleString()}개
-        </Text>
+        <View style={styles.topCenter}>
+          {folderName ? (
+            <View style={[styles.folderPill, { backgroundColor: colors.primarySoft }]}>
+              <Ionicons name="folder-outline" size={13} color={colors.primary} />
+              <Text style={[typography.caption, { color: colors.primary }]}>{folderName}</Text>
+            </View>
+          ) : null}
+          <Text style={[typography.label, { color: colors.textSecondary }]}>
+            {cardSerial}번째 · 총 {totalCount.toLocaleString()}개
+            {order === 'LATEST' ? ' · 최신순' : ''}
+          </Text>
+        </View>
 
-        <StarRating value={currentWord.star} onChange={updateCurrentStar} size={24} />
+        <View style={{ width: 36 }} />
       </View>
 
       {/* Leech 자동 승급 등 안내 배너 */}
@@ -102,11 +192,12 @@ export function StudyScreen({
         </View>
       ) : null}
 
-      {/* 중앙 2장 겹침 스와이프 카드 덱 */}
+      {/* 중앙 2장 겹침 스와이프 카드 덱 (위로 스와이프 시 세션 기록 시트 열기) */}
       <View style={styles.deckContainer}>
         <SwipeableDeck
           cardKey={`${cardSerial}-${currentWord.id}`}
           onSwipeComplete={handleSwipe}
+          onSwipeUp={() => setHistoryOpen(true)}
           currentCard={
             <FlashcardView
               wordText={currentWord.word}
@@ -141,29 +232,73 @@ export function StudyScreen({
         />
       </View>
 
-      {/* 하단 컨트롤: 모름(왼쪽) / 정답 확인 / 암기 완료(오른쪽) */}
-      <View style={styles.bottomActions}>
-        <Button
-          label="다시 보기"
-          variant="danger"
-          onPress={() => handleSwipe('left')}
-          leftIcon={<Ionicons name="refresh" size={16} color={colors.danger} />}
-          style={styles.flexOne}
-        />
-        <Button
-          label={isFlipped ? '숨기기' : '정답'}
-          variant="outline"
-          onPress={flipCard}
-          style={styles.centerBtn}
-        />
-        <Button
-          label="암기 완료"
-          variant="primary"
-          onPress={() => handleSwipe('right')}
-          rightIcon={<Ionicons name="checkmark" size={18} color={colors.primaryText} />}
-          style={styles.flexOne}
-        />
+      {/* 하단 영역: 별점 체크 + 위로 스와이프 기록 힌트 (버튼 3종 제거) */}
+      <View style={styles.bottomFooter}>
+        <View
+          style={[
+            styles.starTray,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <StarRating value={currentWord.star} onChange={updateCurrentStar} size={32} />
+        </View>
+
+        <Pressable
+          onPress={() => setHistoryOpen(true)}
+          hitSlop={10}
+          style={({ pressed }) => [styles.historyTrigger, { opacity: pressed ? 0.6 : 1 }]}
+        >
+          <Ionicons name="chevron-up" size={16} color={colors.textTertiary} />
+          <Text style={[typography.caption, { color: colors.textTertiary }]}>
+            위로 스와이프 · 세션 학습 기록 ({sessionHistory.length})
+          </Text>
+        </Pressable>
       </View>
+
+      {/* 세션 학습 기록 바텀 시트 */}
+      <Modal
+        visible={historyOpen}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setHistoryOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            style={styles.backdropDismiss}
+            onPress={() => setHistoryOpen(false)}
+          />
+          <View
+            style={[
+              styles.sheetContainer,
+              { backgroundColor: colors.background, borderColor: colors.border },
+            ]}
+          >
+            <View style={styles.sheetHeader}>
+              <Text style={[typography.titleMedium, { color: colors.textPrimary }]}>
+                이번 세션 학습 기록 ({sessionHistory.length})
+              </Text>
+              <Pressable onPress={() => setHistoryOpen(false)} hitSlop={12}>
+                <Ionicons name="close" size={22} color={colors.textSecondary} />
+              </Pressable>
+            </View>
+
+            {sessionHistory.length === 0 ? (
+              <View style={styles.emptyHistory}>
+                <Text style={[typography.body, { color: colors.textSecondary }]}>
+                  아직 넘긴 단어가 없습니다. 카드를 좌우로 스와이프해 학습을 시작해 보세요!
+                </Text>
+              </View>
+            ) : (
+              <FlatList
+                data={sessionHistory}
+                keyExtractor={(item) => item.wordId}
+                renderItem={renderHistoryItem}
+                contentContainerStyle={styles.historyList}
+              />
+            )}
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -182,6 +317,18 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: spacing.xl,
     paddingVertical: spacing.md,
+  },
+  topCenter: {
+    alignItems: 'center',
+    gap: 4,
+  },
+  folderPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+    borderRadius: radius.full,
   },
   closeButton: {
     width: 36,
@@ -202,17 +349,77 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xl,
     paddingVertical: spacing.md,
   },
-  bottomActions: {
-    flexDirection: 'row',
-    gap: spacing.sm,
+  bottomFooter: {
+    alignItems: 'center',
     paddingHorizontal: spacing.xl,
     paddingTop: spacing.sm,
-    paddingBottom: spacing.xl,
+    paddingBottom: spacing.lg,
+    gap: spacing.md,
   },
-  flexOne: {
+  starTray: {
+    paddingHorizontal: spacing.xxl,
+    paddingVertical: spacing.md,
+    borderRadius: radius.full,
+    borderWidth: 1,
+  },
+  historyTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: spacing.xs,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'flex-end',
+  },
+  backdropDismiss: {
     flex: 1,
   },
-  centerBtn: {
-    paddingHorizontal: spacing.md,
+  sheetContainer: {
+    maxHeight: '72%',
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    borderTopWidth: 1,
+    paddingBottom: spacing.xxl,
+  },
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.lg,
+  },
+  emptyHistory: {
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.xxxl,
+    alignItems: 'center',
+  },
+  historyList: {
+    paddingHorizontal: spacing.xl,
+    gap: spacing.sm,
+    paddingBottom: spacing.xl,
+  },
+  historyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    gap: spacing.md,
+  },
+  historyMain: {
+    flex: 1,
+  },
+  historyTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  outcomePill: {
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+    borderRadius: radius.full,
   },
 });

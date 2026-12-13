@@ -9,6 +9,7 @@ import { radius, spacing } from '../../design-system/tokens/spacing';
 import { typography } from '../../design-system/tokens/typography';
 import { DailyGoalOption } from '../../domain/models/Word';
 import { BackupService } from '../../domain/ports/BackupService';
+import { FolderRepository } from '../../domain/ports/FolderRepository';
 import { SettingsService } from '../../domain/ports/SettingsService';
 import { TtsRate, TtsService } from '../../domain/ports/TtsService';
 import { WordRepository } from '../../domain/ports/WordRepository';
@@ -16,6 +17,7 @@ import { useBackup } from './useBackup';
 
 export interface SettingsScreenProps {
   wordRepository: WordRepository;
+  folderRepository: FolderRepository;
   ttsService: TtsService;
   settingsService: SettingsService;
   backupService: BackupService;
@@ -32,6 +34,7 @@ const DAILY_GOAL_OPTIONS: readonly DailyGoalOption[] = [10, 20, 30, 50];
 
 export function SettingsScreen({
   wordRepository,
+  folderRepository,
   ttsService,
   settingsService,
   backupService,
@@ -43,7 +46,11 @@ export function SettingsScreen({
   const [dailyGoal, setDailyGoal] = useState<DailyGoalOption>(() =>
     settingsService.getDailyGoal()
   );
-  const { busy, exportBackup, importBackup } = useBackup(wordRepository, backupService);
+  const { busy, exportBackup, importBackup } = useBackup(
+    wordRepository,
+    folderRepository,
+    backupService
+  );
 
   const handleSelectRate = (nextRate: TtsRate) => {
     setRate(nextRate);

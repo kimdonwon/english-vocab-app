@@ -2,8 +2,27 @@ import * as Crypto from 'expo-crypto';
 import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
-import { StarLevel, Word } from '../../domain/models/Word';
-import { BackupService } from '../../domain/ports/BackupService';
+import { Folder, StarLevel, Word } from '../../domain/models/Word';
+import { BackupPayload, BackupService } from '../../domain/ports/BackupService';
+
+function normalizeFolder(raw: unknown, fallbackNow: number): Folder | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const name = typeof obj.name === 'string' ? obj.name.trim() : '';
+  if (!name) return null;
+  return {
+    id: typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : Crypto.randomUUID(),
+    name,
+    createdAt:
+      typeof obj.createdAt === 'number' && Number.isFinite(obj.createdAt)
+        ? obj.createdAt
+        : fallbackNow,
+    updatedAt:
+      typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt)
+        ? obj.updatedAt
+        : fallbackNow,
+  };
+}
 
 function normalizeWord(raw: unknown, fallbackNow: number): Word | null {
   if (!raw || typeof raw !== 'object') {
@@ -21,6 +40,7 @@ function normalizeWord(raw: unknown, fallbackNow: number): Word | null {
 
   return {
     id: typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : Crypto.randomUUID(),
+    folderId: typeof obj.folderId === 'string' && obj.folderId.trim() ? obj.folderId.trim() : null,
     word,
     meaning,
     exampleEn: typeof obj.exampleEn === 'string' ? obj.exampleEn.trim() : '',
@@ -55,12 +75,14 @@ function normalizeWord(raw: unknown, fallbackNow: number): Word | null {
 }
 
 export class FileBackupService implements BackupService {
-  async exportWords(words: Word[]): Promise<{ fileUri: string; count: number }> {
+  async exportBackup(payload: BackupPayload): Promise<{ fileUri: string; count: number }> {
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
     const filename = `my-vocab-backup-${timestamp}.json`;
     const file = new File(Paths.cache, filename);
     file.create({ overwrite: true });
-    file.write(JSON.stringify(words, null, 2));
+    file.write(
+      JSON.stringify({ version: 2, folders: payload.folders, words: payload.words }, null, 2)
+    );
 
     const canShare = await Sharing.isAvailableAsync();
     if (canShare) {
@@ -71,10 +93,10 @@ export class FileBackupService implements BackupService {
       });
     }
 
-    return { fileUri: file.uri, count: words.length };
+    return { fileUri: file.uri, count: payload.words.length };
   }
 
-  async pickBackupWords(): Promise<Word[] | null> {
+  async pickBackupPayload(): Promise<BackupPayload | null> {
     const picked = await DocumentPicker.getDocumentAsync({
       type: ['application/json', 'text/plain', '*/*'],
       copyToCacheDirectory: true,
@@ -89,20 +111,23 @@ export class FileBackupService implements BackupService {
     const content = await file.text();
     const parsed: unknown = JSON.parse(content);
 
-    const list: unknown[] = Array.isArray(parsed)
+    const rawWords: unknown[] = Array.isArray(parsed)
       ? parsed
       : parsed && typeof parsed === 'object' && Array.isArray((parsed as { words?: unknown[] }).words)
       ? (parsed as { words: unknown[] }).words
       : [];
 
+    const rawFolders: unknown[] =
+      parsed && typeof parsed === 'object' && Array.isArray((parsed as { folders?: unknown[] }).folders)
+        ? (parsed as { folders: unknown[] }).folders
+        : [];
+
     const now = Date.now();
-    const normalized: Word[] = [];
-    for (const item of list) {
-      const w = normalizeWord(item, now);
-      if (w) {
-        normalized.push(w);
-      }
-    }
-    return normalized;
+    const words = rawWords.map((w) => normalizeWord(w, now)).filter((w): w is Word => w !== null);
+    const folders = rawFolders
+      .map((f) => normalizeFolder(f, now))
+      .filter((f): f is Folder => f !== null);
+
+    return { folders, words };
   }
 }

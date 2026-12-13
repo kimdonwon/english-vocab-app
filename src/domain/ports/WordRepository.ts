@@ -22,17 +22,20 @@ export interface SwipeOutcomeInput {
   star: StarLevel;
 }
 
+export const UNASSIGNED_FOLDER_FILTER = '__UNASSIGNED__';
+
 export interface WordRepository {
   getAll(): Promise<Word[]>;
-  getByFilter(filter: StudyFilter): Promise<Word[]>;
+  getByFilter(filter: StudyFilter, folderId?: string): Promise<Word[]>;
   getById(id: string): Promise<Word | null>;
   findByWord(word: string): Promise<Word | null>;
-  search(query: string, star?: StarLevel): Promise<Word[]>;
+  search(query: string, star?: StarLevel, folderId?: string): Promise<Word[]>;
   getStats(): Promise<WordStats>;
   getTodayReviewedCount(now?: number): Promise<number>;
   create(input: CreateWordInput): Promise<Word>;
   update(id: string, input: UpdateWordInput): Promise<Word>;
   updateStar(id: string, star: StarLevel): Promise<void>;
+  moveToFolder(id: string, folderId: string | null): Promise<void>;
   recordReview(
     id: string,
     reviewCount: number,

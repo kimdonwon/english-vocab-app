@@ -1,7 +1,19 @@
 export type StarLevel = 1 | 2 | 3;
 
+export interface Folder {
+  id: string;                     // UUID v4
+  name: string;                   // 폴더명 (예: "Day 01", "토익 필수")
+  createdAt: number;              // 생성 시각 (Unix ms)
+  updatedAt: number;              // 수정 시각 (Unix ms)
+}
+
+export interface FolderWithCount extends Folder {
+  wordCount: number;
+}
+
 export interface Word {
   id: string;                     // UUID v4
+  folderId: string | null;        // 소속 폴더 ID (미분류는 null)
   word: string;                   // 영어 단어 또는 숙어
   meaning: string;                // 한국어 뜻 (다중 뜻은 줄바꿈 \n 구분)
   exampleEn: string;              // 영어 예문
@@ -20,7 +32,18 @@ export type StudyFilter = 'ALL_RANDOM' | 'STAR_1' | 'STAR_2' | 'STAR_3';
 
 export type StudyMode = 'NORMAL' | 'MEANING_FIRST' | 'CLOZE';
 
+export type StudyOrder = 'WEIGHTED_RANDOM' | 'LATEST';
+
 export type DailyGoalOption = 10 | 20 | 30 | 50;
+
+export interface SessionHistoryItem {
+  wordId: string;
+  word: string;
+  meaning: string;
+  star: StarLevel;
+  outcome: 'left' | 'right';
+  reviewedAt: number;
+}
 
 export interface DailyProgress {
   todayReviewed: number;
@@ -40,6 +63,7 @@ export interface CreateWordInput {
   exampleEn?: string;
   exampleKo?: string;
   star?: StarLevel;
+  folderId?: string | null;
   exampleSource?: 'manual' | 'ai';
 }
 
@@ -49,5 +73,6 @@ export interface UpdateWordInput {
   exampleEn: string;
   exampleKo: string;
   star: StarLevel;
+  folderId?: string | null;
   exampleSource?: 'manual' | 'ai';
 }

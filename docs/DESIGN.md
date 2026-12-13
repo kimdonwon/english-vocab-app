@@ -1,4 +1,4 @@
-개인용 영단어 플래시카드 앱 개발 디자인 문서 (Final v1.2)
+개인용 영단어 플래시카드 앱 개발 디자인 문서 (Final v1.3)
 
 1. 프로젝트 개요 및 기술 스택
 
@@ -124,8 +124,16 @@ my-vocab-app/
 
 export type StarLevel = 1 | 2 | 3;
 
+export interface Folder {
+  id: string;                     // UUID v4
+  name: string;                   // 폴더명 (예: "Day 01", "토익 필수")
+  createdAt: number;              // 생성 시각 (Unix ms)
+  updatedAt: number;              // 수정 시각 (Unix ms)
+}
+
 export interface Word {
   id: string;                     // UUID v4
+  folderId: string | null;        // 소속 폴더 ID (미분류는 null)
   word: string;                   // 영어 단어 또는 숙어
   meaning: string;                // 한국어 뜻 (다중 뜻은 줄바꿈 \n 구분)
   exampleEn: string;              // 영어 예문
@@ -141,6 +149,17 @@ export interface Word {
 }
 
 export type StudyMode = 'NORMAL' | 'MEANING_FIRST' | 'CLOZE';
+
+export type StudyOrder = 'WEIGHTED_RANDOM' | 'LATEST';
+
+export interface SessionHistoryItem {
+  wordId: string;
+  word: string;
+  meaning: string;
+  star: StarLevel;
+  outcome: 'left' | 'right';
+  reviewedAt: number;
+}
 
 export interface DailyProgress {
   todayReviewed: number;
@@ -159,14 +178,24 @@ export interface WordStats {
 
 4.2 SQLite 데이터베이스 스키마 (src/infrastructure/database/sqliteClient.ts)
 
-마이그레이션 전략: PRAGMA user_version을 활용하여 앱 업데이트로 스키마 변경 시 기존 사용자 데이터를 보존한다. (v1 → v2 업그레이드 시 `ALTER TABLE words ADD COLUMN lapse_count INTEGER NOT NULL DEFAULT 0;` 실행)
+마이그레이션 전략: PRAGMA user_version을 활용하여 앱 업데이트로 스키마 변경 시 기존 사용자 데이터를 보존한다.
+- v1 → v2: `ALTER TABLE words ADD COLUMN lapse_count INTEGER NOT NULL DEFAULT 0;`
+- v2 → v3 (v1.3): `folders` 테이블 생성, `ALTER TABLE words ADD COLUMN folder_id TEXT DEFAULT NULL;`, `idx_words_folder` 인덱스 생성. 기존에 `folders`가 비어 있고 단어가 존재하는 경우 기존 단어들을 **30개씩 자동 분할**하여 `Day 01` ~ `Day 35` 폴더를 생성·할당한다. (Web `localStorage`도 동일 규칙으로 자동 마이그레이션)
 
-초기 데이터 적재(Seeding): 앱 최초 실행 시 words 테이블이 비어 있으면(COUNT(*) === 0), assets/data/initial_words.json(1,027개)을 트랜잭션(withTransactionAsync)으로 일괄 삽입한다. (initial_words.json에 없는 학습 이력 필드 review_count, lapse_count, last_reviewed_at, next_review_at은 각각 0, 0, NULL, NULL 기본값으로 초기화된다.)
+초기 데이터 적재(Seeding): 앱 최초 실행 시 words 테이블이 비어 있으면(COUNT(*) === 0), assets/data/initial_words.json(1,027개)을 30개씩 분할한 기본 폴더(`Day 01` ~ `Day 35`)와 함께 트랜잭션(withTransactionAsync)으로 일괄 삽입한다. (initial_words.json에 없는 학습 이력 필드 review_count, lapse_count, last_reviewed_at, next_review_at은 각각 0, 0, NULL, NULL 기본값으로 초기화된다.)
 
 PRAGMA journal_mode = WAL;
 
+CREATE TABLE IF NOT EXISTS folders (
+  id TEXT PRIMARY KEY NOT NULL,
+  name TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS words (
   id TEXT PRIMARY KEY NOT NULL,
+  folder_id TEXT DEFAULT NULL,
   word TEXT NOT NULL,
   meaning TEXT NOT NULL,
   example_en TEXT NOT NULL DEFAULT '',
@@ -180,6 +209,8 @@ CREATE TABLE IF NOT EXISTS words (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
+
+CREATE INDEX IF NOT EXISTS idx_words_folder ON words(folder_id);
 
 CREATE TABLE IF NOT EXISTS app_settings (
   key TEXT PRIMARY KEY NOT NULL,
@@ -241,6 +272,11 @@ $W_{\text{star}}$ (별점 보정 계수 — ALL_RANDOM 모드 시 적용):
 - 왼쪽 스와이프 (모름 / 다시 보기): reviewCount를 0으로 초기화, lapseCount + 1, nextReviewAt = now로 설정하며, 현재 세션 큐에서 5~10장 뒤에 반드시 재출제(단기 재인출)되도록 예약.
 - Leech 자동 승급: lapseCount >= 3에 도달한 취약 단어는 자동으로 star = 3으로 승급해 집중 복습 대상에 편입한다.
 
+5.4 학습 순서 모드 (StudyOrder, v1.3)
+
+- WEIGHTED_RANDOM (망각곡선 랜덤): 기존 가중치 랜덤 알고리즘(5.1~5.3)으로 출제.
+- LATEST (최신 등록순): `createdAt DESC` 기준으로 가장 최근에 등록한 단어부터 순차 출제한다. 좌/우 스와이프 평가 및 세션 내 재출제(5~8장 뒤) 규칙은 동일하게 적용되며, 마지막 단어까지 학습하면 처음부터 자연스럽게 순환한다.
+
 6. 화면별 UI · 인터랙션 · 로직 상세 명세
 
 6.1 홈 화면 (HomeScreen + useHomeStats)
@@ -251,7 +287,11 @@ UI 구성:
 
 모드 스위치: [뜻 먼저 보기 (한 → 영)] 토글 스위치 및 [예문 빈칸 (Cloze)] 토글 스위치.
 
-학습 시작 버튼 (4종): 전체 랜덤 학습, ★ 1 단어만 보기, ★ 2 단어만 보기, ★ 3 단어만 보기.
+학습 순서 선택 (v1.3): [망각곡선 랜덤] / [최신 등록순] 세그먼트 선택 (전체·별점·폴더 학습 모두에 공통 적용).
+
+폴더별 학습 섹션 (v1.3): 생성된 폴더 목록(예: `Day 01` ~ `Day 35`, 각 30개)과 단어 개수를 표시하고, 폴더를 선택하면 해당 폴더의 단어만으로 즉시 학습을 시작할 수 있다. 폴더 추가/이름 변경/삭제 관리 화면(`folders`)으로 이동 가능.
+
+학습 시작 버튼 (4종): 전체 학습(랜덤/최신순), ★ 1 단어만 보기, ★ 2 단어만 보기, ★ 3 단어만 보기.
 
 하단 내비게이션: [+ 새 단어 등록], [단어 목록 관리], [백업 / 설정].
 
@@ -268,6 +308,14 @@ Gesture.Pan()과 useSharedValue를 이용해 안드로이드 UI 스레드에서 
 2장 겹침 구조: 현재 카드 바로 뒤에 알고리즘이 미리 뽑아둔 다음 카드를 살짝 축소(scale: 0.94) 및 반투명(opacity: 0.8) 상태로 배치한다. 현재 카드를 좌우로 밀면 뒤의 카드가 탄성 있게(withSpring) 커지며 올라온다.
 
 스와이프 임계값(화면 너비의 25% 이동 또는 빠른 플릭 속도)을 넘기면 카드가 화면 밖으로 자연스럽게 날아가며 다음 카드로 전환된다.
+
+위로 스와이프 → 세션 학습 기록 시트 (v1.3):
+- 수직 위로 스와이프(`translationY < -70` 또는 빠른 상향 플릭, 수평 이동보다 수직 이동이 뚜렷할 때) 시 현재 세션에서 학습한 단어 목록(`SessionHistorySheet`)이 바텀 시트로 올라온다.
+- 각 항목에는 단어, 뜻, `암기 완료`/`다시 보기` 결과 배지, 별점이 표시되며, 특정 단어를 탭하면 시트가 닫히고 즉시 해당 단어로 카드가 전환된다(`jumpToWord`).
+
+학습 화면 레이아웃 개편 (v1.3):
+- 상단 바: 닫기(`✕`) 버튼과 진행률 카운터(및 폴더명 표시)만 간결하게 유지한다.
+- 하단 영역: 기존 `[다시 보기] / [정답] / [암기 완료]` 버튼 3종을 제거(탭·스와이프로 조작 통일)하고, 우측 상단에 있던 `StarRating (★ 1~3)`을 하단 중앙에 큼직하게 배치한다. 하단 끝에 위로 스와이프 힌트(탭으로도 열기 가능)를 표시한다.
 
 탭 인터랙션 및 카운팅 규칙 (FlashcardView + useStudySession):
 
@@ -291,7 +339,7 @@ Gesture.Pan()과 useSharedValue를 이용해 안드로이드 UI 스레드에서 
 
 UI 구성:
 
-입력 폼: 영어 단어 (필수), 한국어 뜻 (필수), 영어 예문 (선택), 예문 해석 (선택), 초기 별점 (1~3) 버튼.
+입력 폼: 영어 단어 (필수), 한국어 뜻 (필수), 영어 예문 (선택), 예문 해석 (선택), 소속 폴더 선택 (v1.3), 초기 별점 (1~3) 버튼.
 
 [미래 확장 슬롯]: 영어 단어 입력칸 옆에 [✨ 예문 자동 생성] 버튼 영역 예약 (ExampleGenerator.isAvailable()이 false인 초기 버전에서는 숨김 처리).
 
@@ -301,7 +349,7 @@ UI 구성:
 
 6.4 백업 및 설정 화면 (SettingsScreen + useBackup)
 
-JSON 내보내기 / 가져오기: 전체 words 데이터(별점 및 망각곡선 학습 이력 포함)를 .json 파일로 내보내거나 불러와 기기 변경 시 데이터를 완벽히 복원.
+JSON 내보내기 / 가져오기: 전체 folders 및 words 데이터(소속 폴더, 별점 및 망각곡선 학습 이력 포함)를 .json 파일로 내보내거나 불러와 기기 변경 시 데이터를 완벽히 복원. (구버전 `Word[]` 배열 포맷도 하위 호환 지원)
 
 TTS 설정: 0.8x / 1.0x / 1.2x 속도 선택, 테스트 재생, 및 자동 발음 재생(Auto-TTS) ON/OFF 토글.
 

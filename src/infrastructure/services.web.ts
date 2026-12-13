@@ -1,5 +1,6 @@
 import { ManualExampleStub } from './ai/ManualExampleStub';
 import { WebBackupService } from './backup/WebBackupService';
+import { WebFolderRepository } from './database/WebFolderRepository';
 import { WebSettingsService } from './database/WebSettingsService';
 import { WebWordRepository } from './database/WebWordRepository';
 import { WebTtsService } from './speech/WebTtsService';
@@ -21,8 +22,12 @@ export async function createAppServices(): Promise<AppServices> {
       });
   }
 
+  const wordRepository = new WebWordRepository();
+  const folderRepository = new WebFolderRepository(wordRepository);
+
   return {
-    wordRepository: new WebWordRepository(),
+    wordRepository,
+    folderRepository,
     ttsService: new WebTtsService(),
     settingsService: new WebSettingsService(),
     exampleGenerator: new ManualExampleStub(),

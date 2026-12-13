@@ -5,11 +5,12 @@ import { useAppServices } from '../_layout';
 
 export default function WordListRoute() {
   const router = useRouter();
-  const { wordRepository, ttsService } = useAppServices();
+  const { wordRepository, folderRepository, ttsService } = useAppServices();
 
   return (
     <WordListScreen
       wordRepository={wordRepository}
+      folderRepository={folderRepository}
       ttsService={ttsService}
       onBack={() => router.back()}
       onAddWord={() => router.push('/words/form')}

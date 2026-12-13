@@ -17,11 +17,13 @@ import { useThemeColors } from '../../design-system/tokens/colors';
 import { radius, spacing } from '../../design-system/tokens/spacing';
 import { typography } from '../../design-system/tokens/typography';
 import { ExampleGenerator } from '../../domain/ports/ExampleGenerator';
+import { FolderRepository } from '../../domain/ports/FolderRepository';
 import { WordRepository } from '../../domain/ports/WordRepository';
 import { useWordForm } from './useWordForm';
 
 export interface WordFormScreenProps {
   wordRepository: WordRepository;
+  folderRepository: FolderRepository;
   exampleGenerator: ExampleGenerator;
   editWordId?: string;
   onClose: () => void;
@@ -29,6 +31,7 @@ export interface WordFormScreenProps {
 
 export function WordFormScreen({
   wordRepository,
+  folderRepository,
   exampleGenerator,
   editWordId,
   onClose,
@@ -46,6 +49,9 @@ export function WordFormScreen({
     setExampleKo,
     star,
     setStar,
+    folderId,
+    setFolderId,
+    folders,
     loading,
     saving,
     errorMessage,
@@ -55,6 +61,7 @@ export function WordFormScreen({
     handleGenerateExample,
   } = useWordForm({
     wordRepository,
+    folderRepository,
     exampleGenerator,
     editWordId,
     onSaved: onClose,
@@ -200,6 +207,61 @@ export function WordFormScreen({
             />
           </View>
 
+          {/* 소속 폴더 선택 (v1.3) */}
+          <View style={styles.field}>
+            <Text style={[typography.label, { color: colors.textPrimary }]}>소속 폴더</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.folderPickerRow}
+            >
+              <Pressable
+                onPress={() => setFolderId(null)}
+                style={[
+                  styles.folderChip,
+                  {
+                    backgroundColor: folderId === null ? colors.primary : colors.surface,
+                    borderColor: folderId === null ? colors.primary : colors.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    typography.caption,
+                    { color: folderId === null ? colors.primaryText : colors.textPrimary },
+                  ]}
+                >
+                  미분류
+                </Text>
+              </Pressable>
+              {folders.map((f) => {
+                const selected = folderId === f.id;
+                return (
+                  <Pressable
+                    key={f.id}
+                    onPress={() => setFolderId(f.id)}
+                    style={[
+                      styles.folderChip,
+                      {
+                        backgroundColor: selected ? colors.primary : colors.surface,
+                        borderColor: selected ? colors.primary : colors.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        typography.caption,
+                        { color: selected ? colors.primaryText : colors.textPrimary },
+                      ]}
+                    >
+                      {f.name}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
+
           {/* 초기 별점 */}
           <View
             style={[
@@ -271,6 +333,16 @@ const styles = StyleSheet.create({
   },
   multilineSmall: {
     minHeight: 72,
+  },
+  folderPickerRow: {
+    gap: spacing.sm,
+    paddingVertical: 2,
+  },
+  folderChip: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.full,
+    borderWidth: 1,
   },
   starBox: {
     flexDirection: 'row',
