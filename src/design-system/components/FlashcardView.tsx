@@ -117,7 +117,7 @@ export function FlashcardView({
           <>
             <Text
               style={[
-                isFlipped ? typography.titleLarge : typography.display,
+                isFlipped ? typography.titleLarge : styles.heroWord,
                 styles.centeredText,
                 { color: colors.textPrimary },
               ]}
@@ -251,7 +251,7 @@ export function FlashcardView({
       ) : (
         <View style={styles.hintFooter}>
           <Text style={[typography.caption, { color: colors.textTertiary }]}>
-            탭: 정답 확인 · 왼쪽 스와이프: 다시 보기 · 오른쪽: 암기 완료
+            탭하여 정답 확인 · 좌우 스와이프
           </Text>
         </View>
       )}
@@ -292,6 +292,12 @@ const styles = StyleSheet.create({
   },
   centeredText: {
     textAlign: 'center',
+  },
+  heroWord: {
+    fontSize: 38,
+    fontWeight: '700',
+    lineHeight: 46,
+    letterSpacing: -0.6,
   },
   audioPill: {
     flexDirection: 'row',

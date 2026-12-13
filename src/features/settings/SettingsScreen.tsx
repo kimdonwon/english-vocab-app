@@ -21,7 +21,7 @@ export interface SettingsScreenProps {
   ttsService: TtsService;
   settingsService: SettingsService;
   backupService: BackupService;
-  onBack: () => void;
+  onBack?: () => void;
 }
 
 const RATE_OPTIONS: readonly { rate: TtsRate; label: string }[] = [
@@ -72,14 +72,26 @@ export function SettingsScreen({
   };
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
+    <SafeAreaView
+      edges={onBack ? undefined : ['top']}
+      style={[styles.safeArea, { backgroundColor: colors.background }]}
+    >
       <View style={styles.header}>
-        <Pressable onPress={onBack} hitSlop={12} style={styles.headerAction}>
-          <Ionicons name="chevron-back" size={20} color={colors.textSecondary} />
-          <Text style={[typography.label, { color: colors.textSecondary }]}>뒤로</Text>
-        </Pressable>
-        <Text style={[typography.titleMedium, { color: colors.textPrimary }]}>백업 및 설정</Text>
-        <View style={{ width: 48 }} />
+        {onBack ? (
+          <Pressable onPress={onBack} hitSlop={12} style={styles.headerAction}>
+            <Ionicons name="chevron-back" size={20} color={colors.textSecondary} />
+            <Text style={[typography.label, { color: colors.textSecondary }]}>뒤로</Text>
+          </Pressable>
+        ) : null}
+        <Text
+          style={[
+            onBack ? typography.titleMedium : typography.titleLarge,
+            { color: colors.textPrimary },
+          ]}
+        >
+          설정
+        </Text>
+        {onBack ? <View style={{ width: 48 }} /> : null}
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
