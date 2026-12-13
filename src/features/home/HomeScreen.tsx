@@ -7,13 +7,15 @@ import { ToggleSwitch } from '../../design-system/components/ToggleSwitch';
 import { useThemeColors } from '../../design-system/tokens/colors';
 import { cardShadow, radius, spacing } from '../../design-system/tokens/spacing';
 import { typography } from '../../design-system/tokens/typography';
-import { StudyFilter } from '../../domain/models/Word';
+import { StudyFilter, StudyMode } from '../../domain/models/Word';
+import { SettingsService } from '../../domain/ports/SettingsService';
 import { WordRepository } from '../../domain/ports/WordRepository';
 import { useHomeStats } from './useHomeStats';
 
 export interface HomeScreenProps {
   wordRepository: WordRepository;
-  onStartStudy: (filter: StudyFilter, isMeaningFirst: boolean) => void;
+  settingsService: SettingsService;
+  onStartStudy: (filter: StudyFilter, mode: StudyMode) => void;
   onOpenAddWord: () => void;
   onOpenWordList: () => void;
   onOpenSettings: () => void;
@@ -21,13 +23,28 @@ export interface HomeScreenProps {
 
 export function HomeScreen({
   wordRepository,
+  settingsService,
   onStartStudy,
   onOpenAddWord,
   onOpenWordList,
   onOpenSettings,
 }: HomeScreenProps) {
   const colors = useThemeColors();
-  const { stats, isMeaningFirst, setIsMeaningFirst } = useHomeStats(wordRepository);
+  const {
+    stats,
+    dailyProgress,
+    studyMode,
+    isMeaningFirst,
+    isClozeMode,
+    setIsMeaningFirst,
+    setIsClozeMode,
+  } = useHomeStats(wordRepository, settingsService);
+
+  const progressRatio = Math.min(
+    1,
+    dailyProgress.dailyGoal > 0 ? dailyProgress.todayReviewed / dailyProgress.dailyGoal : 0
+  );
+  const goalReached = dailyProgress.todayReviewed >= dailyProgress.dailyGoal;
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
@@ -43,6 +60,43 @@ export function HomeScreen({
           <Text style={[typography.body, { color: colors.textSecondary, marginTop: 4 }]}>
             망각곡선 기반 지능형 플래시카드 학습
           </Text>
+        </View>
+
+        {/* 오늘의 목표 카드 (v1.2) */}
+        <View
+          style={[
+            styles.goalCard,
+            {
+              backgroundColor: colors.surface,
+              borderColor: goalReached ? colors.success : colors.border,
+            },
+          ]}
+        >
+          <View style={styles.goalHeader}>
+            <Text style={[typography.label, { color: colors.textPrimary }]}>
+              오늘의 복습 목표
+            </Text>
+            <Text
+              style={[
+                typography.label,
+                { color: goalReached ? colors.success : colors.primary },
+              ]}
+            >
+              {dailyProgress.todayReviewed} / {dailyProgress.dailyGoal}개
+              {goalReached ? ' 달성!' : ''}
+            </Text>
+          </View>
+          <View style={[styles.progressTrack, { backgroundColor: colors.surfaceMuted }]}>
+            <View
+              style={[
+                styles.progressFill,
+                {
+                  width: `${Math.round(progressRatio * 100)}%`,
+                  backgroundColor: goalReached ? colors.success : colors.primary,
+                },
+              ]}
+            />
+          </View>
         </View>
 
         {/* 상단 통계 카드 */}
@@ -92,12 +146,20 @@ export function HomeScreen({
         </View>
 
         {/* 모드 스위치 */}
-        <ToggleSwitch
-          label="뜻 먼저 보기 (한 → 영)"
-          description="앞면에 한국어 뜻만 표시하여 영단어를 떠올려 봅니다"
-          value={isMeaningFirst}
-          onValueChange={setIsMeaningFirst}
-        />
+        <View style={styles.modeStack}>
+          <ToggleSwitch
+            label="뜻 먼저 보기 (한 → 영)"
+            description="앞면에 한국어 뜻만 표시하여 영단어를 떠올려 봅니다"
+            value={isMeaningFirst}
+            onValueChange={setIsMeaningFirst}
+          />
+          <ToggleSwitch
+            label="예문 빈칸 (Cloze) 모드"
+            description="예문 속 표제어를 [ ____ ]로 가려 문맥으로 유추합니다"
+            value={isClozeMode}
+            onValueChange={setIsClozeMode}
+          />
+        </View>
 
         {/* 학습 시작 버튼 4종 */}
         <View style={styles.section}>
@@ -108,7 +170,7 @@ export function HomeScreen({
             <Button
               label="전체 랜덤 학습"
               rightText={`${stats.total}개`}
-              onPress={() => onStartStudy('ALL_RANDOM', isMeaningFirst)}
+              onPress={() => onStartStudy('ALL_RANDOM', studyMode)}
               disabled={stats.total === 0}
               fullWidth
             />
@@ -116,7 +178,7 @@ export function HomeScreen({
               label="★ 1 단어만 보기"
               rightText={`${stats.star1}개`}
               variant="secondary"
-              onPress={() => onStartStudy('STAR_1', isMeaningFirst)}
+              onPress={() => onStartStudy('STAR_1', studyMode)}
               disabled={stats.star1 === 0}
               fullWidth
             />
@@ -124,7 +186,7 @@ export function HomeScreen({
               label="★★ 2 단어만 보기"
               rightText={`${stats.star2}개`}
               variant="secondary"
-              onPress={() => onStartStudy('STAR_2', isMeaningFirst)}
+              onPress={() => onStartStudy('STAR_2', studyMode)}
               disabled={stats.star2 === 0}
               fullWidth
             />
@@ -132,7 +194,7 @@ export function HomeScreen({
               label="★★★ 3 단어만 보기"
               rightText={`${stats.star3}개`}
               variant="secondary"
-              onPress={() => onStartStudy('STAR_3', isMeaningFirst)}
+              onPress={() => onStartStudy('STAR_3', studyMode)}
               disabled={stats.star3 === 0}
               fullWidth
             />
@@ -181,11 +243,31 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: spacing.xl,
-    gap: spacing.xl,
+    gap: spacing.lg,
     paddingBottom: spacing.xxxl,
   },
   header: {
     marginTop: spacing.xs,
+  },
+  goalCard: {
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    padding: spacing.lg,
+    gap: spacing.sm,
+  },
+  goalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  progressTrack: {
+    height: 8,
+    borderRadius: radius.full,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: radius.full,
   },
   statsCard: {
     borderRadius: radius.xl,
@@ -208,6 +290,9 @@ const styles = StyleSheet.create({
   verticalDivider: {
     width: 1,
     height: 32,
+  },
+  modeStack: {
+    gap: spacing.sm,
   },
   section: {
     gap: spacing.xs,

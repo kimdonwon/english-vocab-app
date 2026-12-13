@@ -1,19 +1,19 @@
 import { useRouter } from 'expo-router';
 import React from 'react';
-import { StudyFilter } from '../domain/models/Word';
+import { StudyFilter, StudyMode } from '../domain/models/Word';
 import { HomeScreen } from '../features/home/HomeScreen';
 import { useAppServices } from './_layout';
 
 export default function HomeRoute() {
   const router = useRouter();
-  const { wordRepository } = useAppServices();
+  const { wordRepository, settingsService } = useAppServices();
 
-  const handleStartStudy = (filter: StudyFilter, isMeaningFirst: boolean) => {
+  const handleStartStudy = (filter: StudyFilter, mode: StudyMode) => {
     router.push({
       pathname: '/study',
       params: {
         filter,
-        meaningFirst: isMeaningFirst ? '1' : '0',
+        mode,
       },
     });
   };
@@ -21,6 +21,7 @@ export default function HomeRoute() {
   return (
     <HomeScreen
       wordRepository={wordRepository}
+      settingsService={settingsService}
       onStartStudy={handleStartStudy}
       onOpenAddWord={() => router.push('/words/form')}
       onOpenWordList={() => router.push('/words')}

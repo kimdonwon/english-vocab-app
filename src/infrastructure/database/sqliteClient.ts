@@ -1,7 +1,7 @@
 import * as SQLite from 'expo-sqlite';
 
 const DB_NAME = 'my_vocab_app.db';
-const CURRENT_DB_VERSION = 1;
+const CURRENT_DB_VERSION = 2;
 
 interface SeedWordRow {
   id: string;
@@ -12,6 +12,7 @@ interface SeedWordRow {
   star?: number;
   exampleSource?: string;
   reviewCount?: number;
+  lapseCount?: number;
   lastReviewedAt?: number | null;
   nextReviewAt?: number | null;
   createdAt?: number;
@@ -38,6 +39,7 @@ async function runMigrations(db: SQLite.SQLiteDatabase): Promise<void> {
         star INTEGER NOT NULL DEFAULT 1 CHECK (star IN (1, 2, 3)),
         example_source TEXT NOT NULL DEFAULT 'manual',
         review_count INTEGER NOT NULL DEFAULT 0,
+        lapse_count INTEGER NOT NULL DEFAULT 0,
         last_reviewed_at INTEGER DEFAULT NULL,
         next_review_at INTEGER DEFAULT NULL,
         created_at INTEGER NOT NULL,
@@ -53,6 +55,11 @@ async function runMigrations(db: SQLite.SQLiteDatabase): Promise<void> {
         value TEXT NOT NULL
       );
 
+      PRAGMA user_version = ${CURRENT_DB_VERSION};
+    `);
+  } else if (currentVersion < 2) {
+    await db.execAsync(`
+      ALTER TABLE words ADD COLUMN lapse_count INTEGER NOT NULL DEFAULT 0;
       PRAGMA user_version = ${CURRENT_DB_VERSION};
     `);
   }
@@ -77,9 +84,9 @@ async function seedInitialWordsIfEmpty(db: SQLite.SQLiteDatabase): Promise<void>
     const stmt = await db.prepareAsync(`
       INSERT OR IGNORE INTO words (
         id, word, meaning, example_en, example_ko,
-        star, example_source, review_count, last_reviewed_at, next_review_at,
+        star, example_source, review_count, lapse_count, last_reviewed_at, next_review_at,
         created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
     `);
     try {
       for (const item of seedWords) {
@@ -94,6 +101,7 @@ async function seedInitialWordsIfEmpty(db: SQLite.SQLiteDatabase): Promise<void>
           star,
           source,
           item.reviewCount ?? 0,
+          item.lapseCount ?? 0,
           item.lastReviewedAt ?? null,
           item.nextReviewAt ?? null,
           item.createdAt ?? now,

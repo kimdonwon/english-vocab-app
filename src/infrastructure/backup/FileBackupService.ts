@@ -31,6 +31,10 @@ function normalizeWord(raw: unknown, fallbackNow: number): Word | null {
       typeof obj.reviewCount === 'number' && Number.isFinite(obj.reviewCount) && obj.reviewCount >= 0
         ? Math.floor(obj.reviewCount)
         : 0,
+    lapseCount:
+      typeof obj.lapseCount === 'number' && Number.isFinite(obj.lapseCount) && obj.lapseCount >= 0
+        ? Math.floor(obj.lapseCount)
+        : 0,
     lastReviewedAt:
       typeof obj.lastReviewedAt === 'number' && Number.isFinite(obj.lastReviewedAt)
         ? obj.lastReviewedAt

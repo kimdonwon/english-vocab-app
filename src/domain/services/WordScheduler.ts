@@ -10,6 +10,15 @@ const STAR_WEIGHT: Record<StarLevel, number> = {
   3: 2.5,
 };
 
+export interface SwipeEvaluationResult {
+  reviewCount: number;
+  lapseCount: number;
+  lastReviewedAt: number;
+  nextReviewAt: number;
+  star: StarLevel;
+  promotedToLeech: boolean;
+}
+
 function isSameLocalDay(aMs: number, bMs: number): boolean {
   const a = new Date(aMs);
   const b = new Date(bMs);
@@ -45,10 +54,51 @@ export function computeNextReviewAt(reviewCount: number, now: number = Date.now(
 }
 
 /**
+ * 좌/우 스와이프 결과를 망각곡선 및 Leech 규칙(v1.2)에 따라 평가한다.
+ * - right (암기 완료): reviewCount + 1, 다음 복습 주기 연장
+ * - left (모름/다시 보기): reviewCount = 0, lapseCount + 1, 즉시 복습 대상, lapseCount >= 3이면 ★3 자동 승급
+ */
+export function evaluateSwipe(
+  word: Word,
+  direction: 'left' | 'right',
+  now: number = Date.now()
+): SwipeEvaluationResult {
+  if (direction === 'right') {
+    const nextReviewCount = word.reviewCount + 1;
+    return {
+      reviewCount: nextReviewCount,
+      lapseCount: word.lapseCount,
+      lastReviewedAt: now,
+      nextReviewAt: computeNextReviewAt(nextReviewCount, now),
+      star: word.star,
+      promotedToLeech: false,
+    };
+  }
+
+  const nextLapseCount = word.lapseCount + 1;
+  const shouldPromote = nextLapseCount >= 3 && word.star < 3;
+  const nextStar: StarLevel = nextLapseCount >= 3 ? 3 : word.star;
+
+  return {
+    reviewCount: 0,
+    lapseCount: nextLapseCount,
+    lastReviewedAt: now,
+    nextReviewAt: now,
+    star: nextStar,
+    promotedToLeech: shouldPromote,
+  };
+}
+
+/**
  * 망각곡선 시점 계수(W_curve)를 계산한다.
  */
 export function getCurveWeight(word: Word, now: number = Date.now()): number {
-  // 오늘 이미 확인한 단어: 쿨타임 적용
+  // 오늘 왼쪽 스와이프로 틀린 단어(reviewCount === 0, lapseCount > 0)는 쿨타임 대신 우선 복습
+  if (word.reviewCount === 0 && word.lapseCount > 0) {
+    return 4.0;
+  }
+
+  // 오늘 이미 암기 완료로 확인한 단어: 쿨타임 적용
   if (word.lastReviewedAt !== null && isSameLocalDay(word.lastReviewedAt, now)) {
     return 0.05;
   }
@@ -106,7 +156,6 @@ export function pickNextWord(
   const recentSet = new Set(recentHistoryIds.slice(-3));
   let candidates = words.filter((w) => !recentSet.has(w.id));
 
-  // 후보가 모두 최근 3개에 걸린 소규모 단어장에서는 직전 1개만 제외
   if (candidates.length === 0) {
     const lastId = recentHistoryIds[recentHistoryIds.length - 1];
     candidates = words.filter((w) => w.id !== lastId);
@@ -134,9 +183,52 @@ export function pickNextWord(
   return candidates[candidates.length - 1];
 }
 
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * 예문 빈칸(Cloze) 모드용: 영어 예문에서 표제어(또는 굴절형)를 `[ ____ ]`로 가린다.
+ */
+export function maskWordInExample(
+  exampleEn: string,
+  word: string
+): { masked: string; didMask: boolean } {
+  const trimmedExample = exampleEn.trim();
+  const trimmedWord = word.trim();
+  if (!trimmedExample || !trimmedWord) {
+    return { masked: trimmedExample, didMask: false };
+  }
+
+  // 1) 정확한 단어/숙어 일치 (대소문자 무시, 단어 경계 포함)
+  const exactRegex = new RegExp(`\\b${escapeRegExp(trimmedWord)}(?:s|es|ed|d|ing|er|est)?\\b`, 'gi');
+  if (exactRegex.test(trimmedExample)) {
+    return {
+      masked: trimmedExample.replace(exactRegex, '[ ____ ]'),
+      didMask: true,
+    };
+  }
+
+  // 2) 끝이 e/y로 끝나는 단일 단어의 굴절형 매칭 (예: reserve -> reserving, tidy -> tidied)
+  if (!trimmedWord.includes(' ') && trimmedWord.length >= 4) {
+    const stem = trimmedWord.replace(/[ey]$/i, '');
+    const stemRegex = new RegExp(`\\b${escapeRegExp(stem)}[a-z]{0,4}\\b`, 'gi');
+    if (stemRegex.test(trimmedExample)) {
+      return {
+        masked: trimmedExample.replace(stemRegex, '[ ____ ]'),
+        didMask: true,
+      };
+    }
+  }
+
+  return { masked: trimmedExample, didMask: false };
+}
+
 export const WordScheduler = {
   computeNextReviewAt,
+  evaluateSwipe,
   getCurveWeight,
   calculateWordWeight,
   pickNextWord,
+  maskWordInExample,
 };

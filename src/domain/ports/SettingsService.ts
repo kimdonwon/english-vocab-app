@@ -1,0 +1,8 @@
+import { DailyGoalOption } from '../models/Word';
+
+export interface SettingsService {
+  getAutoTts(): boolean;
+  setAutoTts(enabled: boolean): void;
+  getDailyGoal(): DailyGoalOption;
+  setDailyGoal(goal: DailyGoalOption): void;
+}

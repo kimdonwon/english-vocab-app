@@ -3,10 +3,13 @@ import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '../../design-system/components/Button';
+import { ToggleSwitch } from '../../design-system/components/ToggleSwitch';
 import { useThemeColors } from '../../design-system/tokens/colors';
 import { radius, spacing } from '../../design-system/tokens/spacing';
 import { typography } from '../../design-system/tokens/typography';
+import { DailyGoalOption } from '../../domain/models/Word';
 import { BackupService } from '../../domain/ports/BackupService';
+import { SettingsService } from '../../domain/ports/SettingsService';
 import { TtsRate, TtsService } from '../../domain/ports/TtsService';
 import { WordRepository } from '../../domain/ports/WordRepository';
 import { useBackup } from './useBackup';
@@ -14,6 +17,7 @@ import { useBackup } from './useBackup';
 export interface SettingsScreenProps {
   wordRepository: WordRepository;
   ttsService: TtsService;
+  settingsService: SettingsService;
   backupService: BackupService;
   onBack: () => void;
 }
@@ -24,19 +28,36 @@ const RATE_OPTIONS: readonly { rate: TtsRate; label: string }[] = [
   { rate: 1.2, label: '1.2x (빠르게)' },
 ];
 
+const DAILY_GOAL_OPTIONS: readonly DailyGoalOption[] = [10, 20, 30, 50];
+
 export function SettingsScreen({
   wordRepository,
   ttsService,
+  settingsService,
   backupService,
   onBack,
 }: SettingsScreenProps) {
   const colors = useThemeColors();
   const [rate, setRate] = useState<TtsRate>(() => ttsService.getRate());
+  const [autoTts, setAutoTts] = useState<boolean>(() => settingsService.getAutoTts());
+  const [dailyGoal, setDailyGoal] = useState<DailyGoalOption>(() =>
+    settingsService.getDailyGoal()
+  );
   const { busy, exportBackup, importBackup } = useBackup(wordRepository, backupService);
 
   const handleSelectRate = (nextRate: TtsRate) => {
     setRate(nextRate);
     ttsService.setRate(nextRate);
+  };
+
+  const handleToggleAutoTts = (next: boolean) => {
+    setAutoTts(next);
+    settingsService.setAutoTts(next);
+  };
+
+  const handleSelectDailyGoal = (goal: DailyGoalOption) => {
+    setDailyGoal(goal);
+    settingsService.setDailyGoal(goal);
   };
 
   const handleTestSpeech = () => {
@@ -55,6 +76,57 @@ export function SettingsScreen({
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
+        {/* 일일 복습 목표 설정 (v1.2) */}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[typography.titleSmall, { color: colors.textPrimary }]}>
+            일일 복습 목표 (Daily Goal)
+          </Text>
+          <Text style={[typography.caption, { color: colors.textSecondary, marginTop: 4 }]}>
+            하루에 복습할 목표 단어 개수를 설정합니다.
+          </Text>
+
+          <View style={styles.rateRow}>
+            {DAILY_GOAL_OPTIONS.map((opt) => {
+              const active = dailyGoal === opt;
+              return (
+                <Pressable
+                  key={opt}
+                  onPress={() => handleSelectDailyGoal(opt)}
+                  style={[
+                    styles.rateButton,
+                    {
+                      backgroundColor: active ? colors.primary : colors.surfaceMuted,
+                      borderColor: active ? colors.primary : colors.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      typography.caption,
+                      { color: active ? colors.primaryText : colors.textPrimary },
+                    ]}
+                  >
+                    {opt}개
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        {/* 자동 발음 재생 토글 (v1.2) */}
+        <ToggleSwitch
+          label="자동 발음 재생 (Auto-TTS)"
+          description="카드 등장 또는 정답 공개 시 영어 단어를 자동으로 읽어줍니다"
+          value={autoTts}
+          onValueChange={handleToggleAutoTts}
+        />
+
         {/* TTS 속도 설정 */}
         <View
           style={[
@@ -167,7 +239,8 @@ const styles = StyleSheet.create({
   },
   content: {
     padding: spacing.xl,
-    gap: spacing.xl,
+    gap: spacing.lg,
+    paddingBottom: spacing.xxxl,
   },
   card: {
     borderRadius: radius.lg,

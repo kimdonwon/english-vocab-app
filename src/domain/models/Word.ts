@@ -8,7 +8,8 @@ export interface Word {
   exampleKo: string;              // 예문 한국어 해석 (선택)
   star: StarLevel;                // 중요도/난이도 (기본값: 1)
   exampleSource: 'manual' | 'ai'; // 추후 AI 자동 예문 구분용
-  reviewCount: number;            // 뜻/예문을 탭하여 확인한 누적 횟수 (기본값: 0)
+  reviewCount: number;            // 암기 완료(오른쪽 스와이프) 누적 횟수 (기본값: 0)
+  lapseCount: number;             // 모름(왼쪽 스와이프) 누적 횟수 (기본값: 0)
   lastReviewedAt: number | null;  // 마지막으로 확인한 시각 (Unix ms)
   nextReviewAt: number | null;    // 망각곡선 기반 다음 권장 복습 시각 (Unix ms)
   createdAt: number;              // 생성 시각 (Unix ms)
@@ -16,6 +17,15 @@ export interface Word {
 }
 
 export type StudyFilter = 'ALL_RANDOM' | 'STAR_1' | 'STAR_2' | 'STAR_3';
+
+export type StudyMode = 'NORMAL' | 'MEANING_FIRST' | 'CLOZE';
+
+export type DailyGoalOption = 10 | 20 | 30 | 50;
+
+export interface DailyProgress {
+  todayReviewed: number;
+  dailyGoal: number;
+}
 
 export interface WordStats {
   total: number;

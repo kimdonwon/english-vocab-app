@@ -8,9 +8,10 @@ import { FlashcardView } from '../../design-system/components/FlashcardView';
 import { StarRating } from '../../design-system/components/StarRating';
 import { SwipeableDeck } from '../../design-system/components/SwipeableDeck';
 import { useThemeColors } from '../../design-system/tokens/colors';
-import { spacing } from '../../design-system/tokens/spacing';
+import { radius, spacing } from '../../design-system/tokens/spacing';
 import { typography } from '../../design-system/tokens/typography';
-import { StudyFilter } from '../../domain/models/Word';
+import { StudyFilter, StudyMode } from '../../domain/models/Word';
+import { SettingsService } from '../../domain/ports/SettingsService';
 import { TtsService } from '../../domain/ports/TtsService';
 import { WordRepository } from '../../domain/ports/WordRepository';
 import { useStudySession } from './useStudySession';
@@ -18,32 +19,39 @@ import { useStudySession } from './useStudySession';
 export interface StudyScreenProps {
   wordRepository: WordRepository;
   ttsService: TtsService;
+  settingsService: SettingsService;
   filter: StudyFilter;
-  isMeaningFirst: boolean;
+  mode: StudyMode;
   onClose: () => void;
 }
 
 export function StudyScreen({
   wordRepository,
   ttsService,
+  settingsService,
   filter,
-  isMeaningFirst,
+  mode,
   onClose,
 }: StudyScreenProps) {
   const colors = useThemeColors();
+  const isMeaningFirst = mode === 'MEANING_FIRST';
+
   const {
     loading,
     totalCount,
     currentWord,
     nextWord,
+    currentCloze,
+    nextCloze,
     cardSerial,
     isFlipped,
+    statusNotice,
     flipCard,
-    goToNextCard,
+    handleSwipe,
     updateCurrentStar,
     speakWord,
     speakExample,
-  } = useStudySession({ wordRepository, ttsService, filter });
+  } = useStudySession({ wordRepository, ttsService, settingsService, filter, mode });
 
   if (loading) {
     return (
@@ -87,11 +95,18 @@ export function StudyScreen({
         <StarRating value={currentWord.star} onChange={updateCurrentStar} size={24} />
       </View>
 
+      {/* Leech 자동 승급 등 안내 배너 */}
+      {statusNotice ? (
+        <View style={[styles.noticeBanner, { backgroundColor: colors.primarySoft }]}>
+          <Text style={[typography.caption, { color: colors.primary }]}>{statusNotice}</Text>
+        </View>
+      ) : null}
+
       {/* 중앙 2장 겹침 스와이프 카드 덱 */}
       <View style={styles.deckContainer}>
         <SwipeableDeck
           cardKey={`${cardSerial}-${currentWord.id}`}
-          onSwipeComplete={goToNextCard}
+          onSwipeComplete={handleSwipe}
           currentCard={
             <FlashcardView
               wordText={currentWord.word}
@@ -99,6 +114,7 @@ export function StudyScreen({
               exampleEn={currentWord.exampleEn}
               exampleKo={currentWord.exampleKo}
               isMeaningFirst={isMeaningFirst}
+              clozeSentence={currentCloze}
               isFlipped={isFlipped}
               onFlip={flipCard}
               onSpeakWord={speakWord}
@@ -114,6 +130,7 @@ export function StudyScreen({
                 exampleEn={nextWord.exampleEn}
                 exampleKo={nextWord.exampleKo}
                 isMeaningFirst={isMeaningFirst}
+                clozeSentence={nextCloze}
                 isFlipped={false}
                 onFlip={() => {}}
                 badgeText={`복습 ${nextWord.reviewCount}회`}
@@ -124,19 +141,26 @@ export function StudyScreen({
         />
       </View>
 
-      {/* 하단 보조 컨트롤 */}
+      {/* 하단 컨트롤: 모름(왼쪽) / 정답 확인 / 암기 완료(오른쪽) */}
       <View style={styles.bottomActions}>
         <Button
-          label={isFlipped ? '정답 숨기기' : '뜻 · 예문 보기'}
-          variant="outline"
-          onPress={flipCard}
+          label="다시 보기"
+          variant="danger"
+          onPress={() => handleSwipe('left')}
+          leftIcon={<Ionicons name="refresh" size={16} color={colors.danger} />}
           style={styles.flexOne}
         />
         <Button
-          label="다음 카드"
+          label={isFlipped ? '숨기기' : '정답'}
+          variant="outline"
+          onPress={flipCard}
+          style={styles.centerBtn}
+        />
+        <Button
+          label="암기 완료"
           variant="primary"
-          onPress={goToNextCard}
-          rightIcon={<Ionicons name="arrow-forward" size={18} color={colors.primaryText} />}
+          onPress={() => handleSwipe('right')}
+          rightIcon={<Ionicons name="checkmark" size={18} color={colors.primaryText} />}
           style={styles.flexOne}
         />
       </View>
@@ -165,6 +189,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  noticeBanner: {
+    marginHorizontal: spacing.xl,
+    marginBottom: spacing.xs,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md,
+    alignItems: 'center',
+  },
   deckContainer: {
     flex: 1,
     paddingHorizontal: spacing.xl,
@@ -172,12 +204,15 @@ const styles = StyleSheet.create({
   },
   bottomActions: {
     flexDirection: 'row',
-    gap: spacing.md,
+    gap: spacing.sm,
     paddingHorizontal: spacing.xl,
     paddingTop: spacing.sm,
     paddingBottom: spacing.xl,
   },
   flexOne: {
     flex: 1,
+  },
+  centerBtn: {
+    paddingHorizontal: spacing.md,
   },
 });

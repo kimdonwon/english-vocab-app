@@ -14,6 +14,14 @@ export interface ImportResult {
   skipped: number;
 }
 
+export interface SwipeOutcomeInput {
+  reviewCount: number;
+  lapseCount: number;
+  lastReviewedAt: number;
+  nextReviewAt: number;
+  star: StarLevel;
+}
+
 export interface WordRepository {
   getAll(): Promise<Word[]>;
   getByFilter(filter: StudyFilter): Promise<Word[]>;
@@ -21,6 +29,7 @@ export interface WordRepository {
   findByWord(word: string): Promise<Word | null>;
   search(query: string, star?: StarLevel): Promise<Word[]>;
   getStats(): Promise<WordStats>;
+  getTodayReviewedCount(now?: number): Promise<number>;
   create(input: CreateWordInput): Promise<Word>;
   update(id: string, input: UpdateWordInput): Promise<Word>;
   updateStar(id: string, star: StarLevel): Promise<void>;
@@ -30,6 +39,7 @@ export interface WordRepository {
     lastReviewedAt: number,
     nextReviewAt: number
   ): Promise<void>;
+  recordSwipeOutcome(id: string, outcome: SwipeOutcomeInput): Promise<void>;
   delete(id: string): Promise<void>;
   importWords(words: Word[], mode: ImportMode): Promise<ImportResult>;
 }

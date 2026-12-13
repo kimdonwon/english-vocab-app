@@ -5,12 +5,13 @@ import { useAppServices } from './_layout';
 
 export default function SettingsRoute() {
   const router = useRouter();
-  const { wordRepository, ttsService, backupService } = useAppServices();
+  const { wordRepository, ttsService, settingsService, backupService } = useAppServices();
 
   return (
     <SettingsScreen
       wordRepository={wordRepository}
       ttsService={ttsService}
+      settingsService={settingsService}
       backupService={backupService}
       onBack={() => router.back()}
     />

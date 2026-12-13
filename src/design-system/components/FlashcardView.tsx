@@ -17,6 +17,7 @@ export interface FlashcardViewProps {
   exampleEn?: string;
   exampleKo?: string;
   isMeaningFirst: boolean;
+  clozeSentence?: string | null;
   isFlipped: boolean;
   onFlip: () => void;
   onSpeakWord?: () => void;
@@ -31,6 +32,7 @@ export function FlashcardView({
   exampleEn = '',
   exampleKo = '',
   isMeaningFirst,
+  clozeSentence = null,
   isFlipped,
   onFlip,
   onSpeakWord,
@@ -56,6 +58,12 @@ export function FlashcardView({
   }));
 
   const hasExample = exampleEn.trim().length > 0;
+  const isClozeActive = Boolean(clozeSentence && clozeSentence.trim().length > 0);
+  const modeLabel = isClozeActive
+    ? '예문 빈칸 (Cloze)'
+    : isMeaningFirst
+    ? '뜻 먼저 보기 (한 → 영)'
+    : '영 → 한';
 
   return (
     <Pressable
@@ -75,7 +83,7 @@ export function FlashcardView({
       <View style={styles.topRow}>
         <View style={[styles.badge, { backgroundColor: colors.surfaceMuted }]}>
           <Text style={[typography.caption, { color: colors.textSecondary }]}>
-            {isMeaningFirst ? '뜻 먼저 보기 (한 → 영)' : '영 → 한'}
+            {modeLabel}
           </Text>
         </View>
         {badgeText ? (
@@ -85,7 +93,17 @@ export function FlashcardView({
 
       {/* 앞면 영역 */}
       <View style={[styles.frontSection, isFlipped && styles.frontSectionCompact]}>
-        {isMeaningFirst ? (
+        {isClozeActive ? (
+          <Text
+            style={[
+              isFlipped ? typography.bodyLarge : typography.titleLarge,
+              styles.centeredText,
+              { color: colors.textPrimary },
+            ]}
+          >
+            {clozeSentence}
+          </Text>
+        ) : isMeaningFirst ? (
           <Text
             style={[
               isFlipped ? typography.titleMedium : typography.titleLarge,
@@ -138,7 +156,7 @@ export function FlashcardView({
             contentContainerStyle={styles.backScrollContent}
             showsVerticalScrollIndicator={false}
           >
-            {isMeaningFirst ? (
+            {isMeaningFirst || isClozeActive ? (
               <View style={styles.reverseWordBlock}>
                 <Text
                   style={[
@@ -167,6 +185,16 @@ export function FlashcardView({
                     <Ionicons name="volume-high-outline" size={18} color={colors.primary} />
                     <Text style={[typography.label, { color: colors.primary }]}>발음 듣기</Text>
                   </Pressable>
+                ) : null}
+                {isClozeActive ? (
+                  <View style={[styles.meaningBlock, { width: '100%', marginTop: spacing.sm }]}>
+                    <Text style={[typography.caption, { color: colors.textTertiary, marginBottom: 4 }]}>
+                      한국어 뜻
+                    </Text>
+                    <Text style={[typography.titleMedium, { color: colors.textPrimary }]}>
+                      {meaningText}
+                    </Text>
+                  </View>
                 ) : null}
               </View>
             ) : (
@@ -223,7 +251,7 @@ export function FlashcardView({
       ) : (
         <View style={styles.hintFooter}>
           <Text style={[typography.caption, { color: colors.textTertiary }]}>
-            카드를 탭하여 뜻과 예문 확인 · 좌우 스와이프로 다음 단어
+            탭: 정답 확인 · 왼쪽 스와이프: 다시 보기 · 오른쪽: 암기 완료
           </Text>
         </View>
       )}

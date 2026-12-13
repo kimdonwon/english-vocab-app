@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Dimensions, StyleSheet, View } from 'react-native';
+import { Dimensions, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Extrapolation,
@@ -10,6 +10,9 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import { useThemeColors } from '../tokens/colors';
+import { radius, spacing } from '../tokens/spacing';
+import { typography } from '../tokens/typography';
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
 const SWIPE_DISTANCE_THRESHOLD = SCREEN_WIDTH * 0.25;
@@ -23,6 +26,8 @@ export interface SwipeableDeckProps {
   nextCard?: React.ReactNode | null;
   onSwipeComplete: (direction: SwipeDirection) => void;
   disabled?: boolean;
+  leftLabel?: string;
+  rightLabel?: string;
 }
 
 export function SwipeableDeck({
@@ -31,7 +36,10 @@ export function SwipeableDeck({
   nextCard = null,
   onSwipeComplete,
   disabled = false,
+  leftLabel = '다시 보기',
+  rightLabel = '암기 완료',
 }: SwipeableDeckProps) {
+  const colors = useThemeColors();
   const translateX = useSharedValue(0);
   const translateY = useSharedValue(0);
   const isAnimatingOut = useSharedValue(false);
@@ -117,6 +125,24 @@ export function SwipeableDeck({
     };
   });
 
+  const rightBadgeStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(
+      translateX.value,
+      [20, SWIPE_DISTANCE_THRESHOLD],
+      [0, 1],
+      Extrapolation.CLAMP
+    ),
+  }));
+
+  const leftBadgeStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(
+      translateX.value,
+      [-SWIPE_DISTANCE_THRESHOLD, -20],
+      [1, 0],
+      Extrapolation.CLAMP
+    ),
+  }));
+
   return (
     <View style={styles.container}>
       {nextCard ? (
@@ -131,6 +157,30 @@ export function SwipeableDeck({
       <GestureDetector gesture={panGesture}>
         <Animated.View key={cardKey} style={[styles.cardLayer, topCardStyle]}>
           {currentCard}
+
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.swipeBadge,
+              styles.rightBadge,
+              { backgroundColor: colors.successSoft, borderColor: colors.success },
+              rightBadgeStyle,
+            ]}
+          >
+            <Text style={[typography.label, { color: colors.success }]}>{rightLabel}</Text>
+          </Animated.View>
+
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.swipeBadge,
+              styles.leftBadge,
+              { backgroundColor: colors.dangerSoft, borderColor: colors.danger },
+              leftBadgeStyle,
+            ]}
+          >
+            <Text style={[typography.label, { color: colors.danger }]}>{leftLabel}</Text>
+          </Animated.View>
         </Animated.View>
       </GestureDetector>
     </View>
@@ -152,5 +202,19 @@ const styles = StyleSheet.create({
   },
   backLayer: {
     zIndex: 0,
+  },
+  swipeBadge: {
+    position: 'absolute',
+    top: spacing.xl,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.full,
+    borderWidth: 1.5,
+  },
+  rightBadge: {
+    left: spacing.xl,
+  },
+  leftBadge: {
+    right: spacing.xl,
   },
 });

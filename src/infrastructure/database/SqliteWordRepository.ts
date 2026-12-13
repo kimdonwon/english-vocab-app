@@ -8,7 +8,12 @@ import {
   Word,
   WordStats,
 } from '../../domain/models/Word';
-import { ImportMode, ImportResult, WordRepository } from '../../domain/ports/WordRepository';
+import {
+  ImportMode,
+  ImportResult,
+  SwipeOutcomeInput,
+  WordRepository,
+} from '../../domain/ports/WordRepository';
 
 interface WordDbRow {
   id: string;
@@ -19,6 +24,7 @@ interface WordDbRow {
   star: number;
   example_source: string;
   review_count: number;
+  lapse_count: number;
   last_reviewed_at: number | null;
   next_review_at: number | null;
   created_at: number;
@@ -36,6 +42,7 @@ function mapRowToWord(row: WordDbRow): Word {
     star,
     exampleSource: row.example_source === 'ai' ? 'ai' : 'manual',
     reviewCount: row.review_count ?? 0,
+    lapseCount: row.lapse_count ?? 0,
     lastReviewedAt: row.last_reviewed_at ?? null,
     nextReviewAt: row.next_review_at ?? null,
     createdAt: row.created_at,
@@ -138,6 +145,16 @@ export class SqliteWordRepository implements WordRepository {
     return stats;
   }
 
+  async getTodayReviewedCount(now: number = Date.now()): Promise<number> {
+    const startOfToday = new Date(now);
+    startOfToday.setHours(0, 0, 0, 0);
+    const row = await this.db.getFirstAsync<{ count: number }>(
+      'SELECT COUNT(*) as count FROM words WHERE last_reviewed_at >= ?;',
+      [startOfToday.getTime()]
+    );
+    return row?.count ?? 0;
+  }
+
   async create(input: CreateWordInput): Promise<Word> {
     const now = Date.now();
     const word: Word = {
@@ -149,6 +166,7 @@ export class SqliteWordRepository implements WordRepository {
       star: input.star ?? 1,
       exampleSource: input.exampleSource ?? 'manual',
       reviewCount: 0,
+      lapseCount: 0,
       lastReviewedAt: null,
       nextReviewAt: null,
       createdAt: now,
@@ -158,9 +176,9 @@ export class SqliteWordRepository implements WordRepository {
     await this.db.runAsync(
       `INSERT INTO words (
         id, word, meaning, example_en, example_ko,
-        star, example_source, review_count, last_reviewed_at, next_review_at,
+        star, example_source, review_count, lapse_count, last_reviewed_at, next_review_at,
         created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
       [
         word.id,
         word.word,
@@ -170,6 +188,7 @@ export class SqliteWordRepository implements WordRepository {
         word.star,
         word.exampleSource,
         word.reviewCount,
+        word.lapseCount,
         word.lastReviewedAt,
         word.nextReviewAt,
         word.createdAt,
@@ -236,6 +255,24 @@ export class SqliteWordRepository implements WordRepository {
     );
   }
 
+  async recordSwipeOutcome(id: string, outcome: SwipeOutcomeInput): Promise<void> {
+    await this.db.runAsync(
+      `UPDATE words
+       SET review_count = ?, lapse_count = ?, last_reviewed_at = ?,
+           next_review_at = ?, star = ?, updated_at = ?
+       WHERE id = ?;`,
+      [
+        outcome.reviewCount,
+        outcome.lapseCount,
+        outcome.lastReviewedAt,
+        outcome.nextReviewAt,
+        outcome.star,
+        outcome.lastReviewedAt,
+        id,
+      ]
+    );
+  }
+
   async delete(id: string): Promise<void> {
     await this.db.runAsync('DELETE FROM words WHERE id = ?;', [id]);
   }
@@ -248,14 +285,14 @@ export class SqliteWordRepository implements WordRepository {
       mode === 'overwrite'
         ? `INSERT OR REPLACE INTO words (
             id, word, meaning, example_en, example_ko,
-            star, example_source, review_count, last_reviewed_at, next_review_at,
+            star, example_source, review_count, lapse_count, last_reviewed_at, next_review_at,
             created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
         : `INSERT OR IGNORE INTO words (
             id, word, meaning, example_en, example_ko,
-            star, example_source, review_count, last_reviewed_at, next_review_at,
+            star, example_source, review_count, lapse_count, last_reviewed_at, next_review_at,
             created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`;
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`;
 
     await this.db.withTransactionAsync(async () => {
       const stmt = await this.db.prepareAsync(sql);
@@ -270,6 +307,7 @@ export class SqliteWordRepository implements WordRepository {
             item.star,
             item.exampleSource,
             item.reviewCount,
+            item.lapseCount ?? 0,
             item.lastReviewedAt,
             item.nextReviewAt,
             item.createdAt,

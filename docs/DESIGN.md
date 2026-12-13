@@ -1,4 +1,4 @@
-개인용 영단어 플래시카드 앱 개발 디자인 문서 (Final v1.1)
+개인용 영단어 플래시카드 앱 개발 디자인 문서 (Final v1.2)
 
 1. 프로젝트 개요 및 기술 스택
 
@@ -132,11 +132,19 @@ export interface Word {
   exampleKo: string;              // 예문 한국어 해석 (선택)
   star: StarLevel;                // 중요도/난이도 (기본값: 1)
   exampleSource: 'manual' | 'ai'; // 추후 AI 자동 예문 구분용
-  reviewCount: number;            // 뜻/예문을 탭하여 확인한 누적 횟수 (기본값: 0)
+  reviewCount: number;            // 암기 완료(오른쪽 스와이프) 누적 횟수 (기본값: 0)
+  lapseCount: number;             // 모름(왼쪽 스와이프) 누적 횟수 (기본값: 0)
   lastReviewedAt: number | null;  // 마지막으로 확인한 시각 (Unix ms)
   nextReviewAt: number | null;    // 망각곡선 기반 다음 권장 복습 시각 (Unix ms)
   createdAt: number;              // 생성 시각 (Unix ms)
   updatedAt: number;              // 수정 시각 (Unix ms)
+}
+
+export type StudyMode = 'NORMAL' | 'MEANING_FIRST' | 'CLOZE';
+
+export interface DailyProgress {
+  todayReviewed: number;
+  dailyGoal: number;
 }
 
 export type StudyFilter = 'ALL_RANDOM' | 'STAR_1' | 'STAR_2' | 'STAR_3';
@@ -151,9 +159,9 @@ export interface WordStats {
 
 4.2 SQLite 데이터베이스 스키마 (src/infrastructure/database/sqliteClient.ts)
 
-마이그레이션 전략: PRAGMA user_version을 활용하여 앱 업데이트로 스키마 변경 시 기존 사용자 데이터를 보존한다.
+마이그레이션 전략: PRAGMA user_version을 활용하여 앱 업데이트로 스키마 변경 시 기존 사용자 데이터를 보존한다. (v1 → v2 업그레이드 시 `ALTER TABLE words ADD COLUMN lapse_count INTEGER NOT NULL DEFAULT 0;` 실행)
 
-초기 데이터 적재(Seeding): 앱 최초 실행 시 words 테이블이 비어 있으면(COUNT(*) === 0), assets/data/initial_words.json(1,027개)을 트랜잭션(withTransactionAsync)으로 일괄 삽입한다. (initial_words.json에 없는 학습 이력 필드 review_count, last_reviewed_at, next_review_at은 각각 0, NULL, NULL 기본값으로 초기화된다.)
+초기 데이터 적재(Seeding): 앱 최초 실행 시 words 테이블이 비어 있으면(COUNT(*) === 0), assets/data/initial_words.json(1,027개)을 트랜잭션(withTransactionAsync)으로 일괄 삽입한다. (initial_words.json에 없는 학습 이력 필드 review_count, lapse_count, last_reviewed_at, next_review_at은 각각 0, 0, NULL, NULL 기본값으로 초기화된다.)
 
 PRAGMA journal_mode = WAL;
 
@@ -166,11 +174,17 @@ CREATE TABLE IF NOT EXISTS words (
   star INTEGER NOT NULL DEFAULT 1 CHECK (star IN (1, 2, 3)),
   example_source TEXT NOT NULL DEFAULT 'manual',
   review_count INTEGER NOT NULL DEFAULT 0,
+  lapse_count INTEGER NOT NULL DEFAULT 0,
   last_reviewed_at INTEGER DEFAULT NULL,
   next_review_at INTEGER DEFAULT NULL,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY NOT NULL,
+  value TEXT NOT NULL
+); -- tts_rate, auto_tts, daily_goal 저장
 
 CREATE INDEX IF NOT EXISTS idx_words_star ON words(star);
 CREATE INDEX IF NOT EXISTS idx_words_word ON words(word COLLATE NOCASE);
@@ -221,15 +235,21 @@ $W_{\text{star}}$ (별점 보정 계수 — ALL_RANDOM 모드 시 적용):
 
 ★1: 1.0 / ★2: 1.5 / ★3: 2.5
 
+5.3 좌/우 스와이프 분기 · 세션 내 재출제 · Leech 자동 승급 (v1.2)
+
+- 오른쪽 스와이프 (암기 완료): reviewCount + 1, lastReviewedAt = now, nextReviewAt을 1/3/7/14/30일 주기로 연장.
+- 왼쪽 스와이프 (모름 / 다시 보기): reviewCount를 0으로 초기화, lapseCount + 1, nextReviewAt = now로 설정하며, 현재 세션 큐에서 5~10장 뒤에 반드시 재출제(단기 재인출)되도록 예약.
+- Leech 자동 승급: lapseCount >= 3에 도달한 취약 단어는 자동으로 star = 3으로 승급해 집중 복습 대상에 편입한다.
+
 6. 화면별 UI · 인터랙션 · 로직 상세 명세
 
 6.1 홈 화면 (HomeScreen + useHomeStats)
 
 UI 구성:
 
-상단 카드: 전체 등록 단어 수 및 ★ 1, ★ 2, ★ 3 별점별 단어 개수 표시.
+상단 카드: 오늘의 복습 목표 진척도 바(`오늘 복습 X / 20개`), 전체 등록 단어 수 및 ★ 1, ★ 2, ★ 3 별점별 단어 개수 표시.
 
-모드 스위치: [뜻 먼저 보기 (한 → 영)] 토글 스위치.
+모드 스위치: [뜻 먼저 보기 (한 → 영)] 토글 스위치 및 [예문 빈칸 (Cloze)] 토글 스위치.
 
 학습 시작 버튼 (4종): 전체 랜덤 학습, ★ 1 단어만 보기, ★ 2 단어만 보기, ★ 3 단어만 보기.
 
@@ -257,7 +277,11 @@ Gesture.Pan()과 useSharedValue를 이용해 안드로이드 UI 스레드에서 
 
 역방향 모드 (뜻 먼저 보기 ON): 앞면(한국어 뜻만 노출, 스포일러 방지를 위해 TTS 숨김) → 탭 시 뒷면(영어 단어 + 🔊 발음 + 영어 예문 + 🔊 예문 + 예문 해석).
 
-학습 카운팅 트리거: 사용자가 카드를 탭하여 뜻과 예문을 확인한 순간에만 reviewCount + 1, lastReviewedAt = now, nextReviewAt을 DB에 기록한다. (한 세션 내에서 같은 카드를 여러 번 뒤집어도 중복 카운팅되지 않도록 세션 내 reviewedIds Set으로 방어)
+예문 빈칸 모드 (Cloze ON, v1.2): 예문(`exampleEn`)이 있는 단어에 한해 앞면에 예문 속 표제어를 `[ ____ ]` 빈칸으로 가려 문맥 추론을 유도하고, 탭 시 정답 단어 + 한국어 뜻 + 전체 예문·해석을 공개한다. (예문이 없는 단어는 일반 모드로 자동 폴백)
+
+자동 발음 재생 (Auto-TTS, v1.2): 설정에서 활성화 시 정방향/Cloze 카드가 새로 등장할 때(또는 역방향 뒷면이 열릴 때) 자동으로 `tts.speak()`를 호출한다.
+
+학습 카운팅 & 스와이프 규칙: 카드를 오른쪽(암기 완료) 또는 왼쪽(모름)으로 스와이프한 결과에 따라 `WordScheduler` 5.3 규칙을 DB에 기록한다. (한 세션 내 동일 카드가 중복 카운팅되지 않도록 방어하되, 왼쪽 스와이프로 재출제된 카드는 재평가 가능)
 
 카드가 넘어갈 때마다 isFlipped = false 초기화 및 재생 중인 TTS 즉시 중단(tts.stop()).
 
@@ -279,7 +303,9 @@ UI 구성:
 
 JSON 내보내기 / 가져오기: 전체 words 데이터(별점 및 망각곡선 학습 이력 포함)를 .json 파일로 내보내거나 불러와 기기 변경 시 데이터를 완벽히 복원.
 
-TTS 속도 조절: 0.8x / 1.0x / 1.2x 선택 및 테스트 재생.
+TTS 설정: 0.8x / 1.0x / 1.2x 속도 선택, 테스트 재생, 및 자동 발음 재생(Auto-TTS) ON/OFF 토글.
+
+일일 복습 목표 설정 (Daily Goal, v1.2): 하루 목표 단어 수(10 / 20 / 30 / 50개) 선택.
 
 7. 추후 '자동 예문 생성' 확장 로드맵
 
