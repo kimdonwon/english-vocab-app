@@ -398,7 +398,7 @@ export function HomeScreen({
             <View style={styles.rushTextWrap}>
               <View style={styles.rushTitleRow}>
                 <Text style={[typography.titleSmall, { color: colors.textPrimary }]}>
-                  TRUE / FAKE RUSH
+                  WORD RUSH
                 </Text>
                 <View style={[styles.gameTag, { backgroundColor: colors.dangerSoft }]}>
                   <Text style={[typography.monoMeta, { color: colors.danger, fontSize: 9 }]}>
@@ -407,7 +407,7 @@ export function HomeScreen({
                 </View>
               </View>
               <Text numberOfLines={1} style={[typography.caption, { color: colors.textSecondary }]}>
-                5초 진위 스와이프 서바이벌 · 한 손 콤보 챌린지
+                5초 2지선다 스와이프 · 맞는 뜻 고르기
               </Text>
             </View>
             <View style={styles.rushRight}>

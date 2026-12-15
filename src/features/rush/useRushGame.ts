@@ -4,6 +4,7 @@ import { SettingsService } from '../../domain/ports/SettingsService';
 import { WordRepository } from '../../domain/ports/WordRepository';
 import {
   calculateRoundScore,
+  ChoiceSide,
   generateRushQuestion,
   getRushTier,
   INITIAL_LIVES,
@@ -14,11 +15,11 @@ export type RushPhase = 'PLAYING' | 'FEEDBACK' | 'GAME_OVER';
 
 export interface RushFeedback {
   correct: boolean;
-  reason: 'correct' | 'wrong' | 'timeout';
-  wasTrue: boolean;
+  reason: 'wrong' | 'timeout';
   word: string;
   actualMeaning: string;
-  deltaScore: number;
+  chosenMeaning?: string;
+  decoyWord: string;
 }
 
 export interface RushHitEvent {
@@ -28,12 +29,6 @@ export interface RushHitEvent {
   tierLabel: string;
   isFever: boolean;
   tierUp: boolean;
-}
-
-export interface FakeMatchToast {
-  id: number;
-  word: string;
-  actualMeaning: string;
 }
 
 export interface UseRushGameParams {
@@ -69,7 +64,6 @@ export function useRushGame({
   const [remainingMs, setRemainingMs] = useState(getRushTier(0).limitMs);
   const [feedback, setFeedback] = useState<RushFeedback | null>(null);
   const [hitEvent, setHitEvent] = useState<RushHitEvent | null>(null);
-  const [fakeToast, setFakeToast] = useState<FakeMatchToast | null>(null);
   const [missedWords, setMissedWords] = useState<Word[]>([]);
   const [promotedIds, setPromotedIds] = useState<Set<string>>(() => new Set());
 
@@ -77,34 +71,18 @@ export function useRushGame({
   const activePoolRef = useRef<Word[]>([]);
   const decoyPoolRef = useRef<Word[]>([]);
   const recentIdsRef = useRef<string[]>([]);
-  const recentOutcomesRef = useRef<boolean[]>([]);
+  const recentSidesRef = useRef<ChoiceSide[]>([]);
   const roundStartRef = useRef<number>(Date.now());
-  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingGameOverRef = useRef<boolean>(false);
   const scoreRef = useRef<number>(0);
   const hitSerialRef = useRef<number>(0);
-
-  const clearFeedbackTimer = useCallback(() => {
-    if (feedbackTimerRef.current) {
-      clearTimeout(feedbackTimerRef.current);
-      feedbackTimerRef.current = null;
-    }
-  }, []);
-
-  const clearToastTimer = useCallback(() => {
-    if (toastTimerRef.current) {
-      clearTimeout(toastTimerRef.current);
-      toastTimerRef.current = null;
-    }
-  }, []);
 
   const spawnNextRound = useCallback((nextRoundNum: number, nextCombo: number) => {
     const q = generateRushQuestion(
       activePoolRef.current,
       decoyPoolRef.current,
       recentIdsRef.current,
-      recentOutcomesRef.current,
+      recentSidesRef.current,
       nextRoundNum
     );
     if (!q) {
@@ -112,7 +90,7 @@ export function useRushGame({
       return;
     }
     recentIdsRef.current = [...recentIdsRef.current.slice(-15), q.word.id];
-    recentOutcomesRef.current = [...recentOutcomesRef.current.slice(-5), q.isTrue];
+    recentSidesRef.current = [...recentSidesRef.current.slice(-5), q.correctSide];
 
     const tier = getRushTier(nextCombo);
     roundStartRef.current = Date.now();
@@ -125,9 +103,6 @@ export function useRushGame({
   }, []);
 
   const finalizeGameOver = useCallback(() => {
-    clearFeedbackTimer();
-    clearToastTimer();
-    setFakeToast(null);
     const finalScore = scoreRef.current;
     const prevBest = settingsService.getBestRushScore();
     if (finalScore > prevBest) {
@@ -140,14 +115,12 @@ export function useRushGame({
     }
     setFeedback(null);
     setPhase('GAME_OVER');
-  }, [clearFeedbackTimer, clearToastTimer, settingsService]);
+  }, [settingsService]);
 
   const startFreshGame = useCallback(
     (useFluencyOnly: boolean) => {
-      clearFeedbackTimer();
-      clearToastTimer();
       recentIdsRef.current = [];
-      recentOutcomesRef.current = [];
+      recentSidesRef.current = [];
       pendingGameOverRef.current = false;
       scoreRef.current = 0;
 
@@ -176,15 +149,13 @@ export function useRushGame({
       setTotalReactionMs(0);
       setIsNewRecord(false);
       setHitEvent(null);
-      setFakeToast(null);
       setMissedWords([]);
       setPromotedIds(new Set());
       spawnNextRound(1, 0);
     },
-    [clearFeedbackTimer, clearToastTimer, spawnNextRound]
+    [spawnNextRound]
   );
 
-  // 초기 풀 로드
   useEffect(() => {
     let active = true;
     (async () => {
@@ -214,10 +185,8 @@ export function useRushGame({
 
     return () => {
       active = false;
-      clearFeedbackTimer();
-      clearToastTimer();
     };
-  }, [wordRepository, filter, folderId, startFreshGame, clearFeedbackTimer, clearToastTimer]);
+  }, [wordRepository, filter, folderId, startFreshGame]);
 
   const toggleFluencyMode = useCallback(
     (nextFluency: boolean) => {
@@ -228,11 +197,8 @@ export function useRushGame({
   );
 
   const handleMiss = useCallback(
-    (reason: 'wrong' | 'timeout') => {
+    (reason: 'wrong' | 'timeout', chosenSide?: ChoiceSide) => {
       if (phase !== 'PLAYING' || !currentQuestion) return;
-
-      clearToastTimer();
-      setFakeToast(null);
 
       const nextLives = Math.max(0, lives - 1);
       setLives(nextLives);
@@ -244,29 +210,26 @@ export function useRushGame({
           : [currentQuestion.word, ...prev]
       );
 
+      const chosenMeaning =
+        chosenSide === 'left'
+          ? currentQuestion.leftMeaning
+          : chosenSide === 'right'
+          ? currentQuestion.rightMeaning
+          : undefined;
+
       setFeedback({
         correct: false,
         reason,
-        wasTrue: currentQuestion.isTrue,
         word: currentQuestion.word.word,
         actualMeaning: currentQuestion.actualMeaning,
-        deltaScore: 0,
+        chosenMeaning,
+        decoyWord: currentQuestion.decoyWord,
       });
       setPhase('FEEDBACK');
 
       pendingGameOverRef.current = nextLives <= 0;
-      clearFeedbackTimer();
     },
-    [
-      clearFeedbackTimer,
-      clearToastTimer,
-      currentQuestion,
-      finalizeGameOver,
-      lives,
-      phase,
-      round,
-      spawnNextRound,
-    ]
+    [currentQuestion, lives, phase]
   );
 
   useEffect(() => {
@@ -288,13 +251,13 @@ export function useRushGame({
   }, [phase, currentQuestion, limitMs, handleMiss]);
 
   const submitAnswer = useCallback(
-    (choice: boolean) => {
+    (chosenSide: ChoiceSide) => {
       if (phase !== 'PLAYING' || !currentQuestion) return;
 
       const elapsed = Math.max(0, Date.now() - roundStartRef.current);
       const rem = Math.max(0, limitMs - elapsed);
 
-      if (choice === currentQuestion.isTrue) {
+      if (chosenSide === currentQuestion.correctSide) {
         const prevTier = getRushTier(combo);
         const nextCombo = combo + 1;
         const nextTier = getRushTier(nextCombo);
@@ -318,45 +281,22 @@ export function useRushGame({
           tierUp: nextTier.multiplier > prevTier.multiplier,
         });
 
-        // FAKE 적중 시 원래 뜻 논블로킹 리마인드 토스트
-        if (!currentQuestion.isTrue) {
-          clearToastTimer();
-          setFakeToast({
-            id: hitSerialRef.current,
-            word: currentQuestion.word.word,
-            actualMeaning: currentQuestion.actualMeaning,
-          });
-          toastTimerRef.current = setTimeout(() => {
-            setFakeToast(null);
-          }, 3000);
-        }
-
         spawnNextRound(round + 1, nextCombo);
       } else {
-        handleMiss('wrong');
+        handleMiss('wrong', chosenSide);
       }
     },
-    [
-      clearToastTimer,
-      combo,
-      currentQuestion,
-      handleMiss,
-      limitMs,
-      phase,
-      round,
-      spawnNextRound,
-    ]
+    [combo, currentQuestion, handleMiss, limitMs, phase, round, spawnNextRound]
   );
 
   const skipFeedback = useCallback(() => {
     if (phase !== 'FEEDBACK') return;
-    clearFeedbackTimer();
     if (pendingGameOverRef.current) {
       finalizeGameOver();
     } else {
       spawnNextRound(round + 1, 0);
     }
-  }, [clearFeedbackTimer, finalizeGameOver, phase, round, spawnNextRound]);
+  }, [finalizeGameOver, phase, round, spawnNextRound]);
 
   const promoteWordToStar3 = useCallback(
     async (wordId: string) => {
@@ -405,7 +345,6 @@ export function useRushGame({
     remainingMs,
     feedback,
     hitEvent,
-    fakeToast,
     missedWords,
     promotedIds,
     submitAnswer,

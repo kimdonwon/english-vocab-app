@@ -77,7 +77,6 @@ export function RushGameScreen({
     remainingMs,
     feedback,
     hitEvent,
-    fakeToast,
     missedWords,
     promotedIds,
     submitAnswer,
@@ -93,7 +92,6 @@ export function RushGameScreen({
     folderId,
   });
 
-  // 애니메이션 공유 값: 셰이크(오답), 콤보 팝업/플래시/HUD 바운스(정답), 오답 진행 바
   const shakeX = useSharedValue(0);
   const hudScale = useSharedValue(1);
   const flashOpacity = useSharedValue(0);
@@ -166,7 +164,7 @@ export function RushGameScreen({
       <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
         <EmptyState
           title="게임을 시작할 단어가 부족합니다"
-          description="TRUE / FAKE RUSH는 최소 2개 이상의 단어가 필요합니다. 단어를 추가하거나 다른 필터를 선택해 보세요."
+          description="WORD RUSH는 최소 2개 이상의 단어가 필요합니다. 단어를 추가하거나 다른 필터를 선택해 보세요."
           actionLabel="돌아가기"
           onAction={onClose}
         />
@@ -174,7 +172,6 @@ export function RushGameScreen({
     );
   }
 
-  // 결과 리포트 화면
   if (phase === 'GAME_OVER') {
     const accuracy =
       totalAnswered > 0 ? Math.round((correctCount / totalAnswered) * 100) : 0;
@@ -205,7 +202,6 @@ export function RushGameScreen({
               { paddingBottom: bottomOffset + 24 },
             ]}
           >
-            {/* 점수 히어로 카드 */}
             <View
               style={[
                 styles.scoreCard,
@@ -266,7 +262,6 @@ export function RushGameScreen({
               </View>
             </View>
 
-            {/* 오답 노트 + 원탭 ★3 지정 */}
             <View style={styles.missedSection}>
               <View style={styles.missedHeader}>
                 <Text style={[typography.monoMeta, { color: colors.textSecondary }]}>
@@ -377,7 +372,6 @@ export function RushGameScreen({
     );
   }
 
-  // 플레이 화면
   const timerRatio = limitMs > 0 ? Math.max(0, Math.min(1, remainingMs / limitMs)) : 0;
   const filledSegments = Math.ceil(timerRatio * TIMER_SEGMENTS);
   const isDangerTime = timerRatio < 0.32;
@@ -390,13 +384,6 @@ export function RushGameScreen({
     : tier.multiplier >= 2
     ? colors.accent
     : colors.textTertiary;
-
-  const wrongReasonLabel =
-    feedback?.reason === 'timeout'
-      ? 'TIME OUT · 시간 초과'
-      : feedback?.wasTrue
-      ? '실제는 TRUE (맞는 뜻)'
-      : '방금 뜻은 가짜 FAKE';
 
   return (
     <SafeAreaView
@@ -436,7 +423,6 @@ export function RushGameScreen({
               })}
             </View>
 
-            {/* 1탭 유창성 필터 (전체 vs 복습한 단어만) */}
             <View style={[styles.poolSwitch, { backgroundColor: colors.surfaceMuted }]}>
               <Pressable
                 onPress={() => fluencyOnly && toggleFluencyMode(false)}
@@ -543,14 +529,15 @@ export function RushGameScreen({
           </View>
         </View>
 
-        {/* 중앙 진위 카드 덱 + 논블로킹 연출 오버레이 */}
+        {/* 중앙 영단어 카드 + 하단 2지선다 보기(스와이프/탭 겸용) */}
         <Animated.View style={[styles.deckWrap, shakeStyle]}>
           <SwipeableDeck
             cardKey={currentQuestion!.id}
             disabled={phase !== 'PLAYING'}
-            leftLabel="FAKE"
-            rightLabel="TRUE"
-            onSwipeComplete={(dir) => submitAnswer(dir === 'right')}
+            neutralMode
+            leftLabel="← 왼쪽 뜻"
+            rightLabel="오른쪽 뜻 →"
+            onSwipeComplete={(dir) => submitAnswer(dir)}
             currentCard={
               <View
                 style={[
@@ -571,7 +558,7 @@ export function RushGameScreen({
               >
                 <View style={[styles.cardHeader, { borderBottomColor: colors.border }]}>
                   <Text style={[typography.monoMeta, { color: colors.textTertiary }]}>
-                    ROUND {String(round).padStart(2, '0')} · IS THIS TRUE?
+                    ROUND {String(round).padStart(2, '0')} · PICK MEANING
                   </Text>
                   <Pressable
                     onPress={() => ttsService.speak(currentQuestion!.word.word)}
@@ -591,36 +578,80 @@ export function RushGameScreen({
                   >
                     {currentQuestion!.word.word}
                   </Text>
+                  <Text style={[typography.caption, { color: colors.textTertiary, marginTop: 8 }]}>
+                    맞는 뜻을 고르거나 좌·우로 스와이프하세요
+                  </Text>
                 </View>
 
                 <View style={[styles.perforated, { borderColor: colors.border }]} />
 
-                <View style={styles.meaningZone}>
-                  <Text style={[typography.monoMeta, { color: colors.textTertiary, fontSize: 10 }]}>
-                    MEANING CANDIDATE
-                  </Text>
-                  <Text
-                    numberOfLines={3}
-                    ellipsizeMode="tail"
-                    style={[styles.rushMeaning, { color: colors.textPrimary }]}
+                {/* 2지선다: 맞는 뜻 1개 vs 틀린 뜻 1개 */}
+                <View style={styles.dualChoiceRow}>
+                  <Pressable
+                    onPress={() => submitAnswer('left')}
+                    disabled={phase !== 'PLAYING'}
+                    style={({ pressed }) => [
+                      styles.choiceCard,
+                      {
+                        backgroundColor: colors.surfaceMuted,
+                        borderColor: colors.border,
+                        opacity: pressed ? 0.78 : 1,
+                        transform: [{ scale: pressed ? 0.98 : 1 }],
+                      },
+                    ]}
                   >
-                    {currentQuestion!.displayedMeaning}
-                  </Text>
+                    <View style={styles.choiceDirRow}>
+                      <Ionicons name="arrow-back" size={13} color={colors.textTertiary} />
+                      <Text style={[typography.monoMeta, { color: colors.textTertiary, fontSize: 10 }]}>
+                        LEFT
+                      </Text>
+                    </View>
+                    <Text
+                      numberOfLines={4}
+                      style={[styles.choiceText, { color: colors.textPrimary }]}
+                    >
+                      {currentQuestion!.leftMeaning}
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => submitAnswer('right')}
+                    disabled={phase !== 'PLAYING'}
+                    style={({ pressed }) => [
+                      styles.choiceCard,
+                      {
+                        backgroundColor: colors.surfaceMuted,
+                        borderColor: colors.border,
+                        opacity: pressed ? 0.78 : 1,
+                        transform: [{ scale: pressed ? 0.98 : 1 }],
+                      },
+                    ]}
+                  >
+                    <View style={[styles.choiceDirRow, { justifyContent: 'flex-end' }]}>
+                      <Text style={[typography.monoMeta, { color: colors.textTertiary, fontSize: 10 }]}>
+                        RIGHT
+                      </Text>
+                      <Ionicons name="arrow-forward" size={13} color={colors.textTertiary} />
+                    </View>
+                    <Text
+                      numberOfLines={4}
+                      style={[styles.choiceText, { color: colors.textPrimary }]}
+                    >
+                      {currentQuestion!.rightMeaning}
+                    </Text>
+                  </Pressable>
                 </View>
 
-                {/* 오답 / 타임아웃 시 전용 정답 비교 오버레이 (직접 탭할 때까지 유지) */}
+                {/* 오답 / 타임아웃 시 전용 비교 오버레이 (직접 탭할 때까지 유지) */}
                 {phase === 'FEEDBACK' && feedback && !feedback.correct ? (
                   <Pressable
                     onPress={skipFeedback}
-                    style={[
-                      styles.wrongOverlay,
-                      { backgroundColor: colors.surface },
-                    ]}
+                    style={[styles.wrongOverlay, { backgroundColor: colors.surface }]}
                   >
                     <View style={[styles.wrongReasonPill, { backgroundColor: colors.dangerSoft }]}>
                       <Ionicons name="alert-circle" size={14} color={colors.danger} />
                       <Text style={[typography.monoMeta, { color: colors.danger }]}>
-                        {wrongReasonLabel}
+                        {feedback.reason === 'timeout' ? 'TIME OUT · 시간 초과' : 'WRONG · 오답'}
                       </Text>
                     </View>
 
@@ -635,13 +666,37 @@ export function RushGameScreen({
                       />
                     </View>
 
-                    <View style={[styles.wrongMeaningBox, { backgroundColor: colors.surfaceMuted }]}>
-                      <Text style={[typography.monoMeta, { color: colors.textTertiary, fontSize: 10 }]}>
-                        REAL MEANING
+                    {feedback.chosenMeaning ? (
+                      <View
+                        style={[
+                          styles.compareBox,
+                          { backgroundColor: colors.dangerSoft, borderColor: colors.danger },
+                        ]}
+                      >
+                        <Text style={[typography.monoMeta, { color: colors.danger, fontSize: 10 }]}>
+                          선택한 틀린 뜻 ({feedback.decoyWord})
+                        </Text>
+                        <Text
+                          numberOfLines={2}
+                          style={[typography.body, styles.centeredText, { color: colors.textPrimary }]}
+                        >
+                          {feedback.chosenMeaning}
+                        </Text>
+                      </View>
+                    ) : null}
+
+                    <View
+                      style={[
+                        styles.compareBox,
+                        { backgroundColor: colors.successSoft, borderColor: colors.success },
+                      ]}
+                    >
+                      <Text style={[typography.monoMeta, { color: colors.success, fontSize: 10 }]}>
+                        REAL MEANING (정답)
                       </Text>
                       <Text
-                        numberOfLines={4}
-                        style={[typography.titleMedium, styles.centeredText, { color: colors.textPrimary }]}
+                        numberOfLines={3}
+                        style={[typography.titleSmall, styles.centeredText, { color: colors.textPrimary }]}
                       >
                         {feedback.actualMeaning}
                       </Text>
@@ -671,7 +726,7 @@ export function RushGameScreen({
             ]}
           />
 
-          {/* 플로팅 점수 & 콤보 팝업 (다음 라운드 전환에도 끊김 없음) */}
+          {/* 플로팅 점수 & 콤보 팝업 */}
           {hitEvent ? (
             <Animated.View pointerEvents="none" style={[styles.comboPopupWrap, popupStyle]}>
               <View
@@ -695,65 +750,9 @@ export function RushGameScreen({
               </View>
             </Animated.View>
           ) : null}
-
-          {/* FAKE 적중 시 원래 뜻 논블로킹 리마인드 토스트 */}
-          {fakeToast && phase === 'PLAYING' ? (
-            <View
-              pointerEvents="none"
-              style={[
-                styles.fakeToast,
-                cardShadow,
-                { backgroundColor: colors.surfaceElevated, borderColor: colors.success },
-              ]}
-            >
-              <Ionicons name="checkmark-circle" size={14} color={colors.success} />
-              <Text numberOfLines={1} style={[typography.caption, styles.flexOne, { color: colors.textPrimary }]}>
-                <Text style={{ fontWeight: '700' }}>{fakeToast.word}</Text> = {fakeToast.actualMeaning}
-              </Text>
-            </View>
-          ) : null}
         </Animated.View>
 
-        {/* 하단 스와이프 + 원탭 겸용 2버튼 */}
-        <View style={[styles.actionRow, { paddingBottom: bottomOffset }]}>
-          <Pressable
-            onPress={() => submitAnswer(false)}
-            disabled={phase !== 'PLAYING'}
-            style={({ pressed }) => [
-              styles.choiceBtn,
-              {
-                backgroundColor: colors.dangerSoft,
-                borderColor: colors.danger,
-                opacity: phase !== 'PLAYING' ? 0.5 : pressed ? 0.78 : 1,
-                transform: [{ scale: pressed ? 0.97 : 1 }],
-              },
-            ]}
-          >
-            <Ionicons name="close-circle-outline" size={20} color={colors.danger} />
-            <Text style={[typography.monoNumber, { color: colors.danger, fontSize: 15 }]}>
-              FAKE
-            </Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => submitAnswer(true)}
-            disabled={phase !== 'PLAYING'}
-            style={({ pressed }) => [
-              styles.choiceBtn,
-              {
-                backgroundColor: colors.successSoft,
-                borderColor: colors.success,
-                opacity: phase !== 'PLAYING' ? 0.5 : pressed ? 0.78 : 1,
-                transform: [{ scale: pressed ? 0.97 : 1 }],
-              },
-            ]}
-          >
-            <Text style={[typography.monoNumber, { color: colors.success, fontSize: 15 }]}>
-              TRUE
-            </Text>
-            <Ionicons name="checkmark-circle-outline" size={20} color={colors.success} />
-          </Pressable>
-        </View>
+        <View style={[styles.bottomSpacer, { height: bottomOffset }]} />
       </View>
     </SafeAreaView>
   );
@@ -867,7 +866,7 @@ const styles = StyleSheet.create({
   rushCard: {
     flex: 1,
     borderRadius: radius.xl,
-    padding: spacing.xl,
+    padding: spacing.lg,
     justifyContent: 'space-between',
     overflow: 'hidden',
   },
@@ -899,18 +898,31 @@ const styles = StyleSheet.create({
   perforated: {
     borderBottomWidth: 1,
     borderStyle: 'dashed',
+    marginBottom: spacing.md,
   },
-  meaningZone: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+  dualChoiceRow: {
+    flexDirection: 'row',
     gap: spacing.sm,
-    paddingVertical: spacing.md,
+    minHeight: 148,
   },
-  rushMeaning: {
-    fontSize: 21,
+  choiceCard: {
+    flex: 1,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    padding: spacing.md,
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  choiceDirRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  choiceText: {
+    flex: 1,
+    fontSize: 15,
     fontWeight: '700',
-    lineHeight: 29,
+    lineHeight: 22,
     textAlign: 'center',
   },
   wrongOverlay: {
@@ -920,10 +932,10 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     borderRadius: radius.xl,
-    padding: spacing.xl,
+    padding: spacing.lg,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: spacing.md,
+    gap: spacing.sm + 2,
   },
   wrongReasonPill: {
     flexDirection: 'row',
@@ -938,12 +950,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
   },
-  wrongMeaningBox: {
+  compareBox: {
     width: '100%',
-    padding: spacing.lg,
-    borderRadius: radius.lg,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
     alignItems: 'center',
-    gap: 6,
+    gap: 4,
   },
   continuePill: {
     flexDirection: 'row',
@@ -965,7 +978,7 @@ const styles = StyleSheet.create({
   },
   comboPopupWrap: {
     position: 'absolute',
-    top: '36%',
+    top: '34%',
     left: 0,
     right: 0,
     alignItems: 'center',
@@ -978,35 +991,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 2,
   },
-  fakeToast: {
-    position: 'absolute',
-    top: spacing.md + 46,
-    left: spacing.xl,
-    right: spacing.xl,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.full,
-    borderWidth: 1.5,
-    zIndex: 25,
-  },
-  actionRow: {
-    flexDirection: 'row',
-    gap: spacing.md,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
-  },
-  choiceBtn: {
-    flex: 1,
-    height: 58,
-    borderRadius: radius.lg,
-    borderWidth: 1.5,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.sm,
+  bottomSpacer: {
+    width: '100%',
   },
   // Result View styles
   resultTopBar: {

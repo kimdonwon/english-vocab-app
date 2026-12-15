@@ -1,11 +1,15 @@
 import { Word } from '../models/Word';
 
+export type ChoiceSide = 'left' | 'right';
+
 export interface RushQuestion {
   id: string;
   word: Word;
-  displayedMeaning: string;
+  leftMeaning: string;
+  rightMeaning: string;
+  correctSide: ChoiceSide;
   actualMeaning: string;
-  isTrue: boolean;
+  decoyWord: string;
 }
 
 export interface RushTier {
@@ -19,7 +23,7 @@ export const INITIAL_LIVES = 3;
 export const WRONG_FEEDBACK_MS = 2400;
 
 /**
- * 3초 제한시간 내 한눈에 읽히도록 다중 줄 뜻을 핵심 뜻 1~2줄(최대 48자)로 정제한다.
+ * 5초 제한시간 내 한눈에 읽히도록 다중 줄 뜻을 핵심 뜻 1~2줄(최대 48자)로 정제한다.
  */
 export function formatRushMeaning(rawMeaning: string): string {
   const lines = rawMeaning
@@ -36,8 +40,8 @@ export function formatRushMeaning(rawMeaning: string): string {
     primary = `${primary} / ${lines[1]}`;
   }
 
-  if (primary.length > 52) {
-    return `${primary.slice(0, 50).trim()}…`;
+  if (primary.length > 48) {
+    return `${primary.slice(0, 46).trim()}…`;
   }
   return primary;
 }
@@ -72,15 +76,15 @@ export function calculateRoundScore(
 }
 
 /**
- * 다음 라운드 문제를 생성한다.
- * - 기본 50% TRUE / 50% FAKE, 연속 4회 동일 정답 방지(Streak Cap) 적용
- * - FAKE 미끼는 정답과 ID/뜻이 다르고 유사한 길이대의 뜻을 우선 선별
+ * 2지선다(맞는 뜻 1개 + 틀린 뜻 1개) 라운드 문제를 생성한다.
+ * - 연속 3회 이상 같은 방향 정답 방지(Streak Cap) 적용
+ * - 틀린 뜻(미끼)은 정답 단어와 ID/뜻이 다르고 유사한 길이대의 뜻을 우선 선별
  */
 export function generateRushQuestion(
   pool: Word[],
   decoyPool: Word[],
   recentWordIds: string[] = [],
-  recentOutcomes: boolean[] = [],
+  recentCorrectSides: ChoiceSide[] = [],
   roundSerial = 1
 ): RushQuestion | null {
   if (pool.length === 0) {
@@ -89,56 +93,46 @@ export function generateRushQuestion(
 
   const effectiveDecoys = decoyPool.length >= 2 ? decoyPool : pool;
 
-  // 최근 출제 단어 제외 (풀이 충분할 때)
   const recentSet = new Set(recentWordIds.slice(-Math.min(12, Math.floor(pool.length * 0.5))));
   const candidates = pool.filter((w) => !recentSet.has(w.id));
   const pickPool = candidates.length > 0 ? candidates : pool;
   const target = pickPool[Math.floor(Math.random() * pickPool.length)];
   const actualMeaning = formatRushMeaning(target.meaning);
 
-  // 연속 3회 동일 정답이면 4회째는 강제 반전
-  let isTrue = Math.random() < 0.5;
-  if (recentOutcomes.length >= 3) {
-    const last3 = recentOutcomes.slice(-3);
-    if (last3.every((v) => v === true)) {
-      isTrue = false;
-    } else if (last3.every((v) => v === false)) {
-      isTrue = true;
-    }
+  const validDecoys = effectiveDecoys.filter((w) => {
+    if (w.id === target.id) return false;
+    return formatRushMeaning(w.meaning) !== actualMeaning;
+  });
+
+  if (validDecoys.length === 0) {
+    return null;
   }
 
-  if (!isTrue) {
-    const validDecoys = effectiveDecoys.filter((w) => {
-      if (w.id === target.id) return false;
-      return formatRushMeaning(w.meaning) !== actualMeaning;
-    });
+  const similarLen = validDecoys.filter(
+    (w) => Math.abs(formatRushMeaning(w.meaning).length - actualMeaning.length) <= 12
+  );
+  const decoySource = similarLen.length > 0 ? similarLen : validDecoys;
+  const decoy = decoySource[Math.floor(Math.random() * decoySource.length)];
+  const decoyMeaning = formatRushMeaning(decoy.meaning);
 
-    if (validDecoys.length === 0) {
-      // 미끼를 만들 수 없으면 TRUE로 폴백
-      isTrue = true;
-    } else {
-      // 비슷한 길이대(±12자) 우선 선별
-      const similarLen = validDecoys.filter(
-        (w) => Math.abs(formatRushMeaning(w.meaning).length - actualMeaning.length) <= 12
-      );
-      const decoySource = similarLen.length > 0 ? similarLen : validDecoys;
-      const decoy = decoySource[Math.floor(Math.random() * decoySource.length)];
-
-      return {
-        id: `${roundSerial}-${target.id}`,
-        word: target,
-        displayedMeaning: formatRushMeaning(decoy.meaning),
-        actualMeaning,
-        isTrue: false,
-      };
+  // 연속 3회 같은 방향이면 4회째는 반대쪽에 배치
+  let correctSide: ChoiceSide = Math.random() < 0.5 ? 'left' : 'right';
+  if (recentCorrectSides.length >= 3) {
+    const last3 = recentCorrectSides.slice(-3);
+    if (last3.every((s) => s === 'left')) {
+      correctSide = 'right';
+    } else if (last3.every((s) => s === 'right')) {
+      correctSide = 'left';
     }
   }
 
   return {
     id: `${roundSerial}-${target.id}`,
     word: target,
-    displayedMeaning: actualMeaning,
+    leftMeaning: correctSide === 'left' ? actualMeaning : decoyMeaning,
+    rightMeaning: correctSide === 'right' ? actualMeaning : decoyMeaning,
+    correctSide,
     actualMeaning,
-    isTrue: true,
+    decoyWord: decoy.word,
   };
 }

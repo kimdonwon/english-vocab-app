@@ -33,6 +33,7 @@ export interface SwipeableDeckProps {
   disabled?: boolean;
   leftLabel?: string;
   rightLabel?: string;
+  neutralMode?: boolean;
 }
 
 export function SwipeableDeck({
@@ -46,8 +47,13 @@ export function SwipeableDeck({
   disabled = false,
   leftLabel = 'AGAIN',
   rightLabel = 'GOT IT',
+  neutralMode = false,
 }: SwipeableDeckProps) {
   const colors = useThemeColors();
+  const rightAccent = neutralMode ? colors.accent : colors.success;
+  const rightAccentBg = neutralMode ? colors.accentSoft : colors.successSoft;
+  const leftAccent = neutralMode ? colors.accent : colors.danger;
+  const leftAccentBg = neutralMode ? colors.accentSoft : colors.dangerSoft;
   const translateX = useSharedValue(0);
   const translateY = useSharedValue(0);
   const isAnimatingOut = useSharedValue(false);
@@ -274,7 +280,7 @@ export function SwipeableDeck({
             pointerEvents="none"
             style={[
               styles.glowOverlay,
-              { borderColor: colors.success, backgroundColor: `${colors.success}10` },
+              { borderColor: rightAccent, backgroundColor: `${rightAccent}10` },
               rightGlowStyle,
             ]}
           />
@@ -282,7 +288,7 @@ export function SwipeableDeck({
             pointerEvents="none"
             style={[
               styles.glowOverlay,
-              { borderColor: colors.danger, backgroundColor: `${colors.danger}10` },
+              { borderColor: leftAccent, backgroundColor: `${leftAccent}10` },
               leftGlowStyle,
             ]}
           />
@@ -293,11 +299,11 @@ export function SwipeableDeck({
             style={[
               styles.stampBase,
               styles.rightStamp,
-              { backgroundColor: colors.successSoft, borderColor: colors.success },
+              { backgroundColor: rightAccentBg, borderColor: rightAccent },
               rightStampStyle,
             ]}
           >
-            <Text style={[typography.monoNumber, styles.stampText, { color: colors.success }]}>
+            <Text style={[typography.monoNumber, styles.stampText, { color: rightAccent }]}>
               {rightLabel}
             </Text>
           </Animated.View>
@@ -307,11 +313,11 @@ export function SwipeableDeck({
             style={[
               styles.stampBase,
               styles.leftStamp,
-              { backgroundColor: colors.dangerSoft, borderColor: colors.danger },
+              { backgroundColor: leftAccentBg, borderColor: leftAccent },
               leftStampStyle,
             ]}
           >
-            <Text style={[typography.monoNumber, styles.stampText, { color: colors.danger }]}>
+            <Text style={[typography.monoNumber, styles.stampText, { color: leftAccent }]}>
               {leftLabel}
             </Text>
           </Animated.View>
