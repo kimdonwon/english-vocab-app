@@ -48,6 +48,11 @@ const TAB_META: Record<
     activeIcon: 'book',
     inactiveIcon: 'book-outline',
   },
+  reader: {
+    label: '읽기',
+    activeIcon: 'document-text',
+    inactiveIcon: 'document-text-outline',
+  },
   settings: {
     label: '설정',
     activeIcon: 'settings',
@@ -156,7 +161,7 @@ export function FloatingDockTabBar({
               >
                 <Ionicons
                   name={focused ? meta.activeIcon : meta.inactiveIcon}
-                  size={19}
+                  size={18}
                   color={focused ? colors.dockActiveText : colors.dockInactiveText}
                 />
                 <Text
@@ -212,38 +217,38 @@ const styles = StyleSheet.create({
     maxWidth: 460,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
   },
   capsule: {
     flex: 1,
-    height: 58,
+    height: 60,
     borderRadius: radius.full,
     borderWidth: 1,
-    paddingHorizontal: 6,
+    paddingHorizontal: 5,
     paddingVertical: 5,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 4,
+    gap: 3,
   },
   tabButton: {
     flex: 1,
     minHeight: 48,
     borderRadius: radius.full,
-    flexDirection: 'row',
+    flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
-    paddingHorizontal: 8,
+    gap: 2,
+    paddingHorizontal: 2,
   },
   tabLabel: {
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 10,
+    lineHeight: 13,
     letterSpacing: -0.2,
   },
   addOrb: {
-    width: 54,
-    height: 54,
+    width: 52,
+    height: 52,
     borderRadius: radius.full,
     alignItems: 'center',
     justifyContent: 'center',

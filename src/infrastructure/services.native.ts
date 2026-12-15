@@ -1,4 +1,6 @@
 import { ManualExampleStub } from './ai/ManualExampleStub';
+import { LocalArticleRepository } from './articles/LocalArticleRepository';
+import { ManualArticleGeneratorStub } from './articles/ManualArticleGeneratorStub';
 import { FileBackupService } from './backup/FileBackupService';
 import { getDatabase } from './database/sqliteClient';
 import { SqliteFolderRepository } from './database/SqliteFolderRepository';
@@ -16,12 +18,16 @@ export async function createAppServices(): Promise<AppServices> {
   const ttsService = new ExpoTtsService();
   const settingsService = new SqliteSettingsService();
   await Promise.all([ttsService.loadSavedRate(), settingsService.load()]);
+  const articleRepository = new LocalArticleRepository(settingsService);
+  const articleGenerator = new ManualArticleGeneratorStub();
   const exampleGenerator = new ManualExampleStub();
   const backupService = new FileBackupService();
 
   return {
     wordRepository,
     folderRepository,
+    articleRepository,
+    articleGenerator,
     ttsService,
     settingsService,
     exampleGenerator,

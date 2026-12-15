@@ -288,7 +288,7 @@ $W_{\text{star}}$ (별점 보정 계수 — ALL_RANDOM 모드 시 적용):
 
 6.1 하단 3탭 네비게이션 및 미니멀 홈 (v1.4 ~ v1.6 / v2.0 리디자인 예정)
 
-> **v2.0 UI/UX 전면 리디자인 & v2.1 고도화 계획:** 기존 파란색 대시보드 스타일을 폐기하고 `VOCA // INDEX` 컨셉 + `TRUE / FAKE RUSH` 게임 모드를 구현했다([docs/UI_REDESIGN_V2.md](./UI_REDESIGN_V2.md)). 이어지는 **v2.1 업그레이드(Press-and-Hold 안정화 및 예문 듣기 해법, `CLOZE` 단계별 힌트, `RUSH` 유창성 필터/평균 반응 속도, 2버튼 유지형 `FSRS` 엔진 전환)** 상세 스펙은 [docs/V2_1_PLAN.md](./V2_1_PLAN.md)를 기준으로 진행한다.
+> **v2.0 ~ v2.2 확장 로드맵:** `VOCA // INDEX` UI 리디자인([UI_REDESIGN_V2.md](./UI_REDESIGN_V2.md)) 및 `FSRS`·`CLOZE`·`WORD RUSH` 고도화([V2_1_PLAN.md](./V2_1_PLAN.md))를 구현 완료했다. 이어지는 **v2.2 비즈니스 실무 읽기 탭 (`READER`, A4 30장 분량 30편 아티클 + 4탭 플로팅 독 + 단어 탭 중복 체크/원탭 수집)** 상세 설계는 [docs/READER_PLAN.md](./READER_PLAN.md)를 기준으로 진행한다.
 
 정보 과밀을 방지하고 "1화면 = 1목적"을 지키기 위해 하단 탭 바 3개(`학습`, `단어장`, `설정`)로 역할을 분리한다.
 

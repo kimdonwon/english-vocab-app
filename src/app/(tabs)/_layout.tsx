@@ -19,6 +19,7 @@ export default function TabsLayout() {
     >
       <Tabs.Screen name="index" options={{ title: '학습' }} />
       <Tabs.Screen name="vocab" options={{ title: '단어장' }} />
+      <Tabs.Screen name="reader" options={{ title: '읽기' }} />
       <Tabs.Screen name="settings" options={{ title: '설정' }} />
     </Tabs>
   );

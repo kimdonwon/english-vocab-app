@@ -1,0 +1,40 @@
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import React from 'react';
+import { ArticleReaderScreen } from '../../features/reader/ArticleReaderScreen';
+import { useAppServices } from '../_layout';
+
+export default function ArticleReaderRoute() {
+  const router = useRouter();
+  const params = useLocalSearchParams<{ id?: string }>();
+  const {
+    articleRepository,
+    wordRepository,
+    folderRepository,
+    ttsService,
+  } = useAppServices();
+
+  const articleId = (Array.isArray(params.id) ? params.id[0] : params.id) ?? '';
+
+  return (
+    <ArticleReaderScreen
+      articleId={articleId}
+      articleRepository={articleRepository}
+      wordRepository={wordRepository}
+      folderRepository={folderRepository}
+      ttsService={ttsService}
+      onBack={() => router.back()}
+      onOpenArticle={(nextId) =>
+        router.replace({
+          pathname: '/reader/[id]',
+          params: { id: nextId },
+        })
+      }
+      onOpenEditWord={(wordId) =>
+        router.push({
+          pathname: '/words/form',
+          params: { id: wordId },
+        })
+      }
+    />
+  );
+}

@@ -1,4 +1,6 @@
 import { ManualExampleStub } from './ai/ManualExampleStub';
+import { LocalArticleRepository } from './articles/LocalArticleRepository';
+import { ManualArticleGeneratorStub } from './articles/ManualArticleGeneratorStub';
 import { WebBackupService } from './backup/WebBackupService';
 import { WebFolderRepository } from './database/WebFolderRepository';
 import { WebSettingsService } from './database/WebSettingsService';
@@ -24,12 +26,16 @@ export async function createAppServices(): Promise<AppServices> {
 
   const wordRepository = new WebWordRepository();
   const folderRepository = new WebFolderRepository(wordRepository);
+  const settingsService = new WebSettingsService();
+  const articleRepository = new LocalArticleRepository(settingsService);
 
   return {
     wordRepository,
     folderRepository,
+    articleRepository,
+    articleGenerator: new ManualArticleGeneratorStub(),
     ttsService: new WebTtsService(),
-    settingsService: new WebSettingsService(),
+    settingsService,
     exampleGenerator: new ManualExampleStub(),
     backupService: new WebBackupService(),
   };

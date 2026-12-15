@@ -4,6 +4,19 @@ import { SettingsService } from '../../domain/ports/SettingsService';
 const AUTO_TTS_KEY = 'my_vocab_auto_tts';
 const DAILY_GOAL_KEY = 'my_vocab_daily_goal';
 const BEST_RUSH_SCORE_KEY = 'my_vocab_best_rush_score';
+const READ_ARTICLES_KEY = 'my_vocab_read_article_ids';
+
+function parseStringArray(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === 'string')
+      : [];
+  } catch {
+    return [];
+  }
+}
 
 function parseDailyGoal(raw: string | null): DailyGoalOption {
   if (raw === '10') return 10;
@@ -22,6 +35,7 @@ export class WebSettingsService implements SettingsService {
   private autoTts = false;
   private dailyGoal: DailyGoalOption = 20;
   private bestRushScore = 0;
+  private readArticleIds: string[] = [];
 
   constructor() {
     try {
@@ -30,10 +44,14 @@ export class WebSettingsService implements SettingsService {
       this.bestRushScore = parseNonNegativeInt(
         globalThis.localStorage?.getItem(BEST_RUSH_SCORE_KEY) ?? null
       );
+      this.readArticleIds = parseStringArray(
+        globalThis.localStorage?.getItem(READ_ARTICLES_KEY) ?? null
+      );
     } catch {
       this.autoTts = false;
       this.dailyGoal = 20;
       this.bestRushScore = 0;
+      this.readArticleIds = [];
     }
   }
 
@@ -76,6 +94,22 @@ export class WebSettingsService implements SettingsService {
       } catch {
         // ignore
       }
+    }
+  }
+
+  getReadArticleIds(): string[] {
+    return [...this.readArticleIds];
+  }
+
+  setArticleRead(id: string, read: boolean): void {
+    const set = new Set(this.readArticleIds);
+    if (read) set.add(id);
+    else set.delete(id);
+    this.readArticleIds = Array.from(set);
+    try {
+      globalThis.localStorage?.setItem(READ_ARTICLES_KEY, JSON.stringify(this.readArticleIds));
+    } catch {
+      // ignore
     }
   }
 }

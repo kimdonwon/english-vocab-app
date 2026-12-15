@@ -7,4 +7,6 @@ export interface SettingsService {
   setDailyGoal(goal: DailyGoalOption): void;
   getBestRushScore(): number;
   setBestRushScore(score: number): void;
+  getReadArticleIds(): string[];
+  setArticleRead(id: string, read: boolean): void;
 }
