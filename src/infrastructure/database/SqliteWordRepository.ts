@@ -2,6 +2,7 @@ import * as Crypto from 'expo-crypto';
 import * as SQLite from 'expo-sqlite';
 import {
   CreateWordInput,
+  FsrsState,
   StarLevel,
   StudyFilter,
   UpdateWordInput,
@@ -29,8 +30,17 @@ interface WordDbRow {
   lapse_count: number;
   last_reviewed_at: number | null;
   next_review_at: number | null;
+  fsrs_stability: number;
+  fsrs_difficulty: number;
+  fsrs_state: number;
+  fsrs_scheduled_days: number;
   created_at: number;
   updated_at: number;
+}
+
+function normalizeState(raw: number): FsrsState {
+  if (raw === 1 || raw === 2 || raw === 3) return raw;
+  return 0;
 }
 
 function mapRowToWord(row: WordDbRow): Word {
@@ -48,6 +58,10 @@ function mapRowToWord(row: WordDbRow): Word {
     lapseCount: row.lapse_count ?? 0,
     lastReviewedAt: row.last_reviewed_at ?? null,
     nextReviewAt: row.next_review_at ?? null,
+    fsrsStability: row.fsrs_stability ?? 0,
+    fsrsDifficulty: row.fsrs_difficulty ?? 0,
+    fsrsState: normalizeState(row.fsrs_state ?? 0),
+    fsrsScheduledDays: row.fsrs_scheduled_days ?? 0,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -176,6 +190,10 @@ export class SqliteWordRepository implements WordRepository {
       lapseCount: 0,
       lastReviewedAt: null,
       nextReviewAt: null,
+      fsrsStability: 0,
+      fsrsDifficulty: 0,
+      fsrsState: 0,
+      fsrsScheduledDays: 0,
       createdAt: now,
       updatedAt: now,
     };
@@ -276,7 +294,9 @@ export class SqliteWordRepository implements WordRepository {
     await this.db.runAsync(
       `UPDATE words
        SET review_count = ?, lapse_count = ?, last_reviewed_at = ?,
-           next_review_at = ?, star = ?, updated_at = ?
+           next_review_at = ?, star = ?,
+           fsrs_stability = ?, fsrs_difficulty = ?, fsrs_state = ?, fsrs_scheduled_days = ?,
+           updated_at = ?
        WHERE id = ?;`,
       [
         outcome.reviewCount,
@@ -284,6 +304,10 @@ export class SqliteWordRepository implements WordRepository {
         outcome.lastReviewedAt,
         outcome.nextReviewAt,
         outcome.star,
+        outcome.fsrsStability,
+        outcome.fsrsDifficulty,
+        outcome.fsrsState,
+        outcome.fsrsScheduledDays,
         outcome.lastReviewedAt,
         id,
       ]
@@ -303,13 +327,15 @@ export class SqliteWordRepository implements WordRepository {
         ? `INSERT OR REPLACE INTO words (
             id, folder_id, word, meaning, example_en, example_ko,
             star, example_source, review_count, lapse_count, last_reviewed_at, next_review_at,
+            fsrs_stability, fsrs_difficulty, fsrs_state, fsrs_scheduled_days,
             created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
         : `INSERT OR IGNORE INTO words (
             id, folder_id, word, meaning, example_en, example_ko,
             star, example_source, review_count, lapse_count, last_reviewed_at, next_review_at,
+            fsrs_stability, fsrs_difficulty, fsrs_state, fsrs_scheduled_days,
             created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`;
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`;
 
     await this.db.withTransactionAsync(async () => {
       const stmt = await this.db.prepareAsync(sql);
@@ -328,6 +354,10 @@ export class SqliteWordRepository implements WordRepository {
             item.lapseCount ?? 0,
             item.lastReviewedAt,
             item.nextReviewAt,
+            item.fsrsStability ?? 0,
+            item.fsrsDifficulty ?? 0,
+            item.fsrsState ?? 0,
+            item.fsrsScheduledDays ?? 0,
             item.createdAt,
             item.updatedAt,
           ]);

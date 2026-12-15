@@ -1,7 +1,8 @@
 import * as SQLite from 'expo-sqlite';
+import { seedFsrsFromCounts } from '../../domain/services/WordScheduler';
 
 const DB_NAME = 'my_vocab_app.db';
-const CURRENT_DB_VERSION = 3;
+const CURRENT_DB_VERSION = 4;
 const WORDS_PER_FOLDER = 30;
 
 interface SeedWordRow {
@@ -59,6 +60,10 @@ async function runMigrations(db: SQLite.SQLiteDatabase): Promise<void> {
         lapse_count INTEGER NOT NULL DEFAULT 0,
         last_reviewed_at INTEGER DEFAULT NULL,
         next_review_at INTEGER DEFAULT NULL,
+        fsrs_stability REAL NOT NULL DEFAULT 0,
+        fsrs_difficulty REAL NOT NULL DEFAULT 0,
+        fsrs_state INTEGER NOT NULL DEFAULT 0,
+        fsrs_scheduled_days INTEGER NOT NULL DEFAULT 0,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
       );
@@ -97,8 +102,49 @@ async function runMigrations(db: SQLite.SQLiteDatabase): Promise<void> {
       ALTER TABLE words ADD COLUMN folder_id TEXT DEFAULT NULL;
       CREATE INDEX IF NOT EXISTS idx_words_folder ON words(folder_id);
 
-      PRAGMA user_version = ${CURRENT_DB_VERSION};
+      PRAGMA user_version = 3;
     `);
+  }
+
+  if (currentVersion < 4) {
+    await db.execAsync(`
+      ALTER TABLE words ADD COLUMN fsrs_stability REAL NOT NULL DEFAULT 0;
+      ALTER TABLE words ADD COLUMN fsrs_difficulty REAL NOT NULL DEFAULT 0;
+      ALTER TABLE words ADD COLUMN fsrs_state INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE words ADD COLUMN fsrs_scheduled_days INTEGER NOT NULL DEFAULT 0;
+    `);
+
+    const existingReviewed = await db.getAllAsync<{
+      id: string;
+      review_count: number;
+      lapse_count: number;
+    }>('SELECT id, review_count, lapse_count FROM words WHERE review_count > 0 OR lapse_count > 0;');
+
+    if (existingReviewed.length > 0) {
+      await db.withTransactionAsync(async () => {
+        const stmt = await db.prepareAsync(
+          `UPDATE words
+           SET fsrs_stability = ?, fsrs_difficulty = ?, fsrs_state = ?, fsrs_scheduled_days = ?
+           WHERE id = ?;`
+        );
+        try {
+          for (const row of existingReviewed) {
+            const seeded = seedFsrsFromCounts(row.review_count ?? 0, row.lapse_count ?? 0);
+            await stmt.executeAsync([
+              seeded.fsrsStability,
+              seeded.fsrsDifficulty,
+              seeded.fsrsState,
+              seeded.fsrsScheduledDays,
+              row.id,
+            ]);
+          }
+        } finally {
+          await stmt.finalizeAsync();
+        }
+      });
+    }
+
+    await db.execAsync(`PRAGMA user_version = ${CURRENT_DB_VERSION};`);
   }
 }
 

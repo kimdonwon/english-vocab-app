@@ -1,5 +1,7 @@
 export type StarLevel = 1 | 2 | 3;
 
+export type FsrsState = 0 | 1 | 2 | 3; // 0: New, 1: Learning, 2: Review, 3: Relearning
+
 export interface Folder {
   id: string;                     // UUID v4
   name: string;                   // 폴더명 (예: "Day 01", "토익 필수")
@@ -25,6 +27,10 @@ export interface Word {
   lapseCount: number;             // 모름(왼쪽 스와이프) 누적 횟수 (기본값: 0)
   lastReviewedAt: number | null;  // 마지막으로 확인한 시각 (Unix ms)
   nextReviewAt: number | null;    // 망각곡선 기반 다음 권장 복습 시각 (Unix ms)
+  fsrsStability: number;          // FSRS 기억 안정성 S (일 단위, 기본값: 0)
+  fsrsDifficulty: number;         // FSRS 난이도 D (1~10, 기본값: 0)
+  fsrsState: FsrsState;           // FSRS 상태 (0: New, 1: Learning, 2: Review, 3: Relearning)
+  fsrsScheduledDays: number;      // FSRS 직전 예약 간격(일, 기본값: 0)
   createdAt: number;              // 생성 시각 (Unix ms)
   updatedAt: number;              // 수정 시각 (Unix ms)
 }

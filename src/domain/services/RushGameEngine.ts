@@ -16,7 +16,7 @@ export interface RushTier {
 }
 
 export const INITIAL_LIVES = 3;
-export const WRONG_FEEDBACK_MS = 1200;
+export const WRONG_FEEDBACK_MS = 2400;
 
 /**
  * 3초 제한시간 내 한눈에 읽히도록 다중 줄 뜻을 핵심 뜻 1~2줄(최대 48자)로 정제한다.

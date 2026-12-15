@@ -16,9 +16,25 @@ export type RushPhase = 'PLAYING' | 'FEEDBACK' | 'GAME_OVER';
 export interface RushFeedback {
   correct: boolean;
   reason: 'correct' | 'wrong' | 'timeout';
+  wasTrue: boolean;
   word: string;
   actualMeaning: string;
   deltaScore: number;
+}
+
+export interface RushHitEvent {
+  id: number;
+  deltaScore: number;
+  combo: number;
+  tierLabel: string;
+  isFever: boolean;
+  tierUp: boolean;
+}
+
+export interface FakeMatchToast {
+  id: number;
+  word: string;
+  actualMeaning: string;
 }
 
 export interface UseRushGameParams {
@@ -36,6 +52,9 @@ export function useRushGame({
 }: UseRushGameParams) {
   const [loading, setLoading] = useState(true);
   const [phase, setPhase] = useState<RushPhase>('PLAYING');
+  const [fluencyOnly, setFluencyOnly] = useState(false);
+  const [reviewedPoolCount, setReviewedPoolCount] = useState(0);
+  const [fluencyNotice, setFluencyNotice] = useState<string | null>(null);
   const [round, setRound] = useState(1);
   const [lives, setLives] = useState(INITIAL_LIVES);
   const [score, setScore] = useState(0);
@@ -45,21 +64,27 @@ export function useRushGame({
   const [maxCombo, setMaxCombo] = useState(0);
   const [correctCount, setCorrectCount] = useState(0);
   const [totalAnswered, setTotalAnswered] = useState(0);
+  const [totalReactionMs, setTotalReactionMs] = useState(0);
   const [currentQuestion, setCurrentQuestion] = useState<RushQuestion | null>(null);
   const [limitMs, setLimitMs] = useState(getRushTier(0).limitMs);
   const [remainingMs, setRemainingMs] = useState(getRushTier(0).limitMs);
   const [feedback, setFeedback] = useState<RushFeedback | null>(null);
+  const [hitEvent, setHitEvent] = useState<RushHitEvent | null>(null);
+  const [fakeToast, setFakeToast] = useState<FakeMatchToast | null>(null);
   const [missedWords, setMissedWords] = useState<Word[]>([]);
   const [promotedIds, setPromotedIds] = useState<Set<string>>(() => new Set());
 
-  const poolRef = useRef<Word[]>([]);
+  const allTargetPoolRef = useRef<Word[]>([]);
+  const activePoolRef = useRef<Word[]>([]);
   const decoyPoolRef = useRef<Word[]>([]);
   const recentIdsRef = useRef<string[]>([]);
   const recentOutcomesRef = useRef<boolean[]>([]);
   const roundStartRef = useRef<number>(Date.now());
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingGameOverRef = useRef<boolean>(false);
   const scoreRef = useRef<number>(0);
+  const hitSerialRef = useRef<number>(0);
 
   const clearFeedbackTimer = useCallback(() => {
     if (feedbackTimerRef.current) {
@@ -68,9 +93,16 @@ export function useRushGame({
     }
   }, []);
 
+  const clearToastTimer = useCallback(() => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+  }, []);
+
   const spawnNextRound = useCallback((nextRoundNum: number, nextCombo: number) => {
     const q = generateRushQuestion(
-      poolRef.current,
+      activePoolRef.current,
       decoyPoolRef.current,
       recentIdsRef.current,
       recentOutcomesRef.current,
@@ -95,6 +127,8 @@ export function useRushGame({
 
   const finalizeGameOver = useCallback(() => {
     clearFeedbackTimer();
+    clearToastTimer();
+    setFakeToast(null);
     const finalScore = scoreRef.current;
     const prevBest = settingsService.getBestRushScore();
     if (finalScore > prevBest) {
@@ -107,26 +141,49 @@ export function useRushGame({
     }
     setFeedback(null);
     setPhase('GAME_OVER');
-  }, [clearFeedbackTimer, settingsService]);
+  }, [clearFeedbackTimer, clearToastTimer, settingsService]);
 
-  const startFreshGame = useCallback(() => {
-    clearFeedbackTimer();
-    recentIdsRef.current = [];
-    recentOutcomesRef.current = [];
-    pendingGameOverRef.current = false;
-    scoreRef.current = 0;
+  const startFreshGame = useCallback(
+    (useFluencyOnly: boolean) => {
+      clearFeedbackTimer();
+      clearToastTimer();
+      recentIdsRef.current = [];
+      recentOutcomesRef.current = [];
+      pendingGameOverRef.current = false;
+      scoreRef.current = 0;
 
-    setLives(INITIAL_LIVES);
-    setScore(0);
-    setCombo(0);
-    setMaxCombo(0);
-    setCorrectCount(0);
-    setTotalAnswered(0);
-    setIsNewRecord(false);
-    setMissedWords([]);
-    setPromotedIds(new Set());
-    spawnNextRound(1, 0);
-  }, [clearFeedbackTimer, spawnNextRound]);
+      const fullPool = allTargetPoolRef.current;
+      const reviewed = fullPool.filter((w) => w.reviewCount >= 1 || w.fsrsState !== 0);
+
+      if (useFluencyOnly && reviewed.length >= 4) {
+        activePoolRef.current = reviewed;
+        setFluencyNotice(null);
+      } else {
+        activePoolRef.current = fullPool;
+        if (useFluencyOnly && reviewed.length < 4) {
+          setFluencyOnly(false);
+          setFluencyNotice('복습한 단어가 4개 미만이라 전체 단어로 진행합니다');
+        } else {
+          setFluencyNotice(null);
+        }
+      }
+
+      setLives(INITIAL_LIVES);
+      setScore(0);
+      setCombo(0);
+      setMaxCombo(0);
+      setCorrectCount(0);
+      setTotalAnswered(0);
+      setTotalReactionMs(0);
+      setIsNewRecord(false);
+      setHitEvent(null);
+      setFakeToast(null);
+      setMissedWords([]);
+      setPromotedIds(new Set());
+      spawnNextRound(1, 0);
+    },
+    [clearFeedbackTimer, clearToastTimer, spawnNextRound]
+  );
 
   // 초기 풀 로드
   useEffect(() => {
@@ -141,10 +198,13 @@ export function useRushGame({
           wordRepository.getAll(),
         ]);
         if (!active) return;
-        poolRef.current = targetPool;
+        allTargetPoolRef.current = targetPool;
         decoyPoolRef.current = allWords;
+        setReviewedPoolCount(
+          targetPool.filter((w) => w.reviewCount >= 1 || w.fsrsState !== 0).length
+        );
         if (targetPool.length >= 2) {
-          startFreshGame();
+          startFreshGame(false);
         } else {
           setCurrentQuestion(null);
         }
@@ -156,12 +216,24 @@ export function useRushGame({
     return () => {
       active = false;
       clearFeedbackTimer();
+      clearToastTimer();
     };
-  }, [wordRepository, filter, folderId, startFreshGame, clearFeedbackTimer]);
+  }, [wordRepository, filter, folderId, startFreshGame, clearFeedbackTimer, clearToastTimer]);
+
+  const toggleFluencyMode = useCallback(
+    (nextFluency: boolean) => {
+      setFluencyOnly(nextFluency);
+      startFreshGame(nextFluency);
+    },
+    [startFreshGame]
+  );
 
   const handleMiss = useCallback(
     (reason: 'wrong' | 'timeout') => {
       if (phase !== 'PLAYING' || !currentQuestion) return;
+
+      clearToastTimer();
+      setFakeToast(null);
 
       const nextLives = Math.max(0, lives - 1);
       setLives(nextLives);
@@ -176,6 +248,7 @@ export function useRushGame({
       setFeedback({
         correct: false,
         reason,
+        wasTrue: currentQuestion.isTrue,
         word: currentQuestion.word.word,
         actualMeaning: currentQuestion.actualMeaning,
         deltaScore: 0,
@@ -194,6 +267,7 @@ export function useRushGame({
     },
     [
       clearFeedbackTimer,
+      clearToastTimer,
       currentQuestion,
       finalizeGameOver,
       lives,
@@ -203,7 +277,6 @@ export function useRushGame({
     ]
   );
 
-  // 50ms 정밀 카운트다운 타이머
   useEffect(() => {
     if (phase !== 'PLAYING' || !currentQuestion) {
       return;
@@ -226,34 +299,61 @@ export function useRushGame({
     (choice: boolean) => {
       if (phase !== 'PLAYING' || !currentQuestion) return;
 
-      const elapsed = Date.now() - roundStartRef.current;
+      const elapsed = Math.max(0, Date.now() - roundStartRef.current);
       const rem = Math.max(0, limitMs - elapsed);
 
       if (choice === currentQuestion.isTrue) {
+        const prevTier = getRushTier(combo);
         const nextCombo = combo + 1;
+        const nextTier = getRushTier(nextCombo);
         const delta = calculateRoundScore(nextCombo, rem, limitMs);
         const nextScore = scoreRef.current + delta;
         scoreRef.current = nextScore;
 
+        hitSerialRef.current += 1;
         setScore(nextScore);
         setCombo(nextCombo);
         setMaxCombo((prev) => Math.max(prev, nextCombo));
         setCorrectCount((prev) => prev + 1);
         setTotalAnswered((prev) => prev + 1);
-        setFeedback({
-          correct: true,
-          reason: 'correct',
-          word: currentQuestion.word.word,
-          actualMeaning: currentQuestion.actualMeaning,
+        setTotalReactionMs((prev) => prev + elapsed);
+        setHitEvent({
+          id: hitSerialRef.current,
           deltaScore: delta,
+          combo: nextCombo,
+          tierLabel: nextTier.label,
+          isFever: nextTier.isFever,
+          tierUp: nextTier.multiplier > prevTier.multiplier,
         });
+
+        // FAKE 적중 시 원래 뜻 논블로킹 리마인드 토스트
+        if (!currentQuestion.isTrue) {
+          clearToastTimer();
+          setFakeToast({
+            id: hitSerialRef.current,
+            word: currentQuestion.word.word,
+            actualMeaning: currentQuestion.actualMeaning,
+          });
+          toastTimerRef.current = setTimeout(() => {
+            setFakeToast(null);
+          }, 2200);
+        }
 
         spawnNextRound(round + 1, nextCombo);
       } else {
         handleMiss('wrong');
       }
     },
-    [combo, currentQuestion, handleMiss, limitMs, phase, round, spawnNextRound]
+    [
+      clearToastTimer,
+      combo,
+      currentQuestion,
+      handleMiss,
+      limitMs,
+      phase,
+      round,
+      spawnNextRound,
+    ]
   );
 
   const skipFeedback = useCallback(() => {
@@ -289,10 +389,14 @@ export function useRushGame({
   }, [missedWords, promotedIds, wordRepository]);
 
   const tier = getRushTier(combo);
+  const avgReactionMs = correctCount > 0 ? Math.round(totalReactionMs / correctCount) : 0;
 
   return {
     loading,
     phase,
+    fluencyOnly,
+    reviewedPoolCount,
+    fluencyNotice,
     round,
     lives,
     score,
@@ -302,16 +406,20 @@ export function useRushGame({
     maxCombo,
     correctCount,
     totalAnswered,
+    avgReactionMs,
     tier,
     currentQuestion,
     limitMs,
     remainingMs,
     feedback,
+    hitEvent,
+    fakeToast,
     missedWords,
     promotedIds,
     submitAnswer,
     skipFeedback,
-    restart: startFreshGame,
+    toggleFluencyMode,
+    restart: () => startFreshGame(fluencyOnly),
     promoteWordToStar3,
     promoteAllMissedToStar3,
   };

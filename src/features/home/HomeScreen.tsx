@@ -76,6 +76,7 @@ export function HomeScreen({
   const {
     stats,
     dueCount,
+    longTermCount,
     previewWords,
     bestRushScore,
     dailyProgress,
@@ -223,6 +224,15 @@ export function HomeScreen({
               goal={dailyProgress.dailyGoal}
               goalReached={goalReached}
             />
+
+            <View style={[styles.pulseMetaFooter, { borderTopColor: colors.border }]}>
+              <Text style={[typography.monoMeta, { color: colors.textTertiary, fontSize: 10 }]}>
+                LONG-TERM (21D+)
+              </Text>
+              <Text style={[typography.monoNumber, { color: colors.success, fontSize: 12 }]}>
+                {longTermCount.toLocaleString()} / {stats.total.toLocaleString()}
+              </Text>
+            </View>
           </View>
 
           {/* 색인 폴더 탭 + 라이브 프리뷰 티켓 */}
@@ -547,6 +557,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'baseline',
     gap: spacing.xs,
+  },
+  pulseMetaFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: spacing.sm,
+    marginTop: 2,
+    borderTopWidth: 1,
   },
   ticketSection: {
     gap: 0,

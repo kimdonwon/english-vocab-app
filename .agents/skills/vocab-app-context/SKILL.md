@@ -25,3 +25,4 @@ description: >-
 - 이전 기록: [docs/memory/2026-12-13.md](../../../docs/memory/2026-12-13.md)
 - 아이콘·UI 고도화 계획 (v1.2): [docs/ICON_AND_UI_PLAN.md](../../../docs/ICON_AND_UI_PLAN.md)
 - **v2.0 UI/UX 전면 리디자인 마스터 플랜 (`VOCA // INDEX`):** [docs/UI_REDESIGN_V2.md](../../../docs/UI_REDESIGN_V2.md)
+- **v2.1 학습 엔진(`FSRS`) · `CLOZE`/`RUSH` 고도화 & 홀드 버그 수정 계획:** [docs/V2_1_PLAN.md](../../../docs/V2_1_PLAN.md)

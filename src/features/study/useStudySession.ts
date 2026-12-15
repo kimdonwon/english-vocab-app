@@ -213,6 +213,10 @@ export function useStudySession({
           lastReviewedAt: evaluation.lastReviewedAt,
           nextReviewAt: evaluation.nextReviewAt,
           star: evaluation.star,
+          fsrsStability: evaluation.fsrsStability,
+          fsrsDifficulty: evaluation.fsrsDifficulty,
+          fsrsState: evaluation.fsrsState,
+          fsrsScheduledDays: evaluation.fsrsScheduledDays,
           updatedAt: now,
         };
 
@@ -242,6 +246,10 @@ export function useStudySession({
           lastReviewedAt: evaluation.lastReviewedAt,
           nextReviewAt: evaluation.nextReviewAt,
           star: evaluation.star,
+          fsrsStability: evaluation.fsrsStability,
+          fsrsDifficulty: evaluation.fsrsDifficulty,
+          fsrsState: evaluation.fsrsState,
+          fsrsScheduledDays: evaluation.fsrsScheduledDays,
         });
 
         if (direction === 'left') {

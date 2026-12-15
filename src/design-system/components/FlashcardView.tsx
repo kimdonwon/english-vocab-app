@@ -1,5 +1,6 @@
-import React, { useEffect } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import React, { useEffect, useState } from 'react';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -29,7 +30,22 @@ export interface FlashcardViewProps {
   cardNumber?: number;
   reviewCount?: number;
   lapseCount?: number;
+  fsrsStability?: number;
+  star?: 1 | 2 | 3;
   interactive?: boolean;
+}
+
+function formatLetterHint(word: string): string {
+  return word
+    .trim()
+    .split(/\s+/)
+    .map((token) => {
+      if (token.length <= 1) return token;
+      const first = token[0];
+      const blanks = Array.from({ length: Math.min(token.length - 1, 9) }, () => '_').join(' ');
+      return `${first} ${blanks}`;
+    })
+    .join('  /  ');
 }
 
 function escapeRegExp(text: string): string {
@@ -85,10 +101,17 @@ export function FlashcardView({
   cardNumber,
   reviewCount = 0,
   lapseCount = 0,
+  fsrsStability,
+  star = 1,
   interactive = true,
 }: FlashcardViewProps) {
   const colors = useThemeColors();
   const revealProgress = useSharedValue(isFlipped ? 1 : 0);
+  const [clozeHintLevel, setClozeHintLevel] = useState<0 | 1 | 2>(0);
+
+  useEffect(() => {
+    setClozeHintLevel(0);
+  }, [wordText, clozeSentence]);
 
   useEffect(() => {
     revealProgress.value = withTiming(isFlipped ? 1 : 0, {
@@ -126,13 +149,17 @@ export function FlashcardView({
 
   const dynamicWordFont = getDynamicWordFontSize(wordText);
   const useHoldInteraction = Boolean(onRevealStart || onRevealEnd);
+  const showSpeechNudge = (star === 3 || lapseCount >= 3) && !isMeaningFirst;
+
+  const displayedCloze =
+    isClozeActive && clozeSentence
+      ? clozeHintLevel >= 1
+        ? clozeSentence.replace(/\[ ____ \]/g, `[ ${formatLetterHint(wordText)} ]`)
+        : clozeSentence
+      : '';
 
   return (
-    <Pressable
-      onPressIn={interactive && useHoldInteraction ? onRevealStart : undefined}
-      onPressOut={interactive && useHoldInteraction ? onRevealEnd : undefined}
-      onPress={interactive && !useHoldInteraction ? onFlip : undefined}
-      disabled={!interactive}
+    <View
       style={[
         styles.card,
         cardShadow,
@@ -141,6 +168,13 @@ export function FlashcardView({
           borderColor: colors.border,
           shadowColor: colors.shadow,
         },
+        Platform.OS === 'web'
+          ? ({
+              userSelect: 'none',
+              WebkitUserSelect: 'none',
+              WebkitTouchCallout: 'none',
+            } as object)
+          : null,
       ]}
     >
       {/* 상단 고정 색인 카드 메타 헤더 (flexShrink: 0) */}
@@ -155,7 +189,11 @@ export function FlashcardView({
             </Text>
           </View>
         </View>
-        <MemorySignalBars reviewCount={reviewCount} lapseCount={lapseCount} />
+        <MemorySignalBars
+          reviewCount={reviewCount}
+          lapseCount={lapseCount}
+          fsrsStability={fsrsStability}
+        />
       </View>
 
       {/* 카드 본문: 앞면/뒷면을 독립 absolute 레이어로 분리해 겹침 원천 차단 */}
@@ -167,9 +205,39 @@ export function FlashcardView({
         >
           <View style={styles.frontCenter}>
             {isClozeActive ? (
-              <Text style={[typography.titleMedium, styles.centeredText, { color: colors.textPrimary }]}>
-                {clozeSentence}
-              </Text>
+              <View style={styles.clozeWrap}>
+                <Text style={[typography.titleMedium, styles.centeredText, { color: colors.textPrimary }]}>
+                  {displayedCloze}
+                </Text>
+                {clozeHintLevel >= 2 ? (
+                  <View style={[styles.clozeMeaningPill, { backgroundColor: colors.surfaceMuted }]}>
+                    <Text
+                      numberOfLines={2}
+                      style={[typography.caption, styles.centeredText, { color: colors.textSecondary }]}
+                    >
+                      {meaningText}
+                    </Text>
+                  </View>
+                ) : null}
+                {interactive && clozeHintLevel < 2 ? (
+                  <Pressable
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      setClozeHintLevel((prev) => (prev === 0 ? 1 : 2));
+                    }}
+                    hitSlop={8}
+                    style={[
+                      styles.hintBtn,
+                      { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+                    ]}
+                  >
+                    <Ionicons name="bulb-outline" size={14} color={colors.accent} />
+                    <Text style={[typography.caption, { color: colors.accent, fontWeight: '700' }]}>
+                      {clozeHintLevel === 0 ? '첫 글자 힌트 (1/2)' : '뜻 힌트 보기 (2/2)'}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
             ) : isMeaningFirst ? (
               <Text style={[typography.titleLarge, styles.centeredText, { color: colors.textPrimary }]}>
                 {meaningText}
@@ -197,6 +265,14 @@ export function FlashcardView({
           </View>
 
           <View style={styles.hintFooter}>
+            {showSpeechNudge ? (
+              <View style={[styles.nudgePill, { backgroundColor: colors.dangerSoft }]}>
+                <Ionicons name="mic-outline" size={12} color={colors.danger} />
+                <Text style={[typography.caption, { color: colors.danger, fontWeight: '700' }]}>
+                  소리 내어 1회 읽기 추천
+                </Text>
+              </View>
+            ) : null}
             <Text style={[typography.caption, { color: colors.textTertiary }]}>
               {useHoldInteraction
                 ? '꾹 누르는 동안 뜻·예문 보기 · 좌우 스와이프'
@@ -270,7 +346,7 @@ export function FlashcardView({
           </ScrollView>
         </Animated.View>
       </View>
-    </Pressable>
+    </View>
   );
 }
 
@@ -334,8 +410,35 @@ const styles = StyleSheet.create({
   },
   hintFooter: {
     alignItems: 'center',
+    gap: 6,
     paddingTop: spacing.sm,
     paddingBottom: spacing.xs,
+  },
+  nudgePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 3,
+    borderRadius: radius.full,
+  },
+  clozeWrap: {
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  clozeMeaningPill: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs + 2,
+    borderRadius: radius.md,
+  },
+  hintBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderRadius: radius.full,
+    borderWidth: 1,
   },
   backScroll: {
     flex: 1,

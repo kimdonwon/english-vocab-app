@@ -1,5 +1,6 @@
 import {
   CreateWordInput,
+  FsrsState,
   StarLevel,
   StudyFilter,
   UpdateWordInput,
@@ -20,6 +21,10 @@ export interface SwipeOutcomeInput {
   lastReviewedAt: number;
   nextReviewAt: number;
   star: StarLevel;
+  fsrsStability: number;
+  fsrsDifficulty: number;
+  fsrsState: FsrsState;
+  fsrsScheduledDays: number;
 }
 
 export const UNASSIGNED_FOLDER_FILTER = '__UNASSIGNED__';

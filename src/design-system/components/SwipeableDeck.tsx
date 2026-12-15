@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Dimensions, StyleSheet, Text, View } from 'react-native';
+import { Dimensions, Platform, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Extrapolation,
@@ -28,6 +28,8 @@ export interface SwipeableDeckProps {
   nextCard?: React.ReactNode | null;
   onSwipeComplete: (direction: SwipeDirection) => void;
   onSwipeUp?: () => void;
+  onHoldStart?: () => void;
+  onHoldEnd?: () => void;
   disabled?: boolean;
   leftLabel?: string;
   rightLabel?: string;
@@ -39,6 +41,8 @@ export function SwipeableDeck({
   nextCard = null,
   onSwipeComplete,
   onSwipeUp,
+  onHoldStart,
+  onHoldEnd,
   disabled = false,
   leftLabel = 'AGAIN',
   rightLabel = 'GOT IT',
@@ -47,16 +51,25 @@ export function SwipeableDeck({
   const translateX = useSharedValue(0);
   const translateY = useSharedValue(0);
   const isAnimatingOut = useSharedValue(false);
+  const isHolding = useSharedValue(false);
 
   useEffect(() => {
     translateX.value = 0;
     translateY.value = 0;
     isAnimatingOut.value = false;
-  }, [cardKey, translateX, translateY, isAnimatingOut]);
+    isHolding.value = false;
+  }, [cardKey, translateX, translateY, isAnimatingOut, isHolding]);
 
   const panGesture = Gesture.Pan()
     .enabled(!disabled)
-    .minDistance(10)
+    .activeOffsetX([-20, 20])
+    .activeOffsetY([-28, 28])
+    .onStart(() => {
+      if (isHolding.value) {
+        isHolding.value = false;
+        if (onHoldEnd) runOnJS(onHoldEnd)();
+      }
+    })
     .onUpdate((event) => {
       if (isAnimatingOut.value) {
         return;
@@ -115,6 +128,24 @@ export function SwipeableDeck({
         translateY.value = withSpring(0, { damping: 18, stiffness: 220 });
       }
     });
+
+  const holdGesture = Gesture.LongPress()
+    .enabled(!disabled && Boolean(onHoldStart))
+    .minDuration(90)
+    .maxDistance(28)
+    .onStart(() => {
+      if (isAnimatingOut.value) return;
+      isHolding.value = true;
+      if (onHoldStart) runOnJS(onHoldStart)();
+    })
+    .onFinalize(() => {
+      if (isHolding.value) {
+        isHolding.value = false;
+        if (onHoldEnd) runOnJS(onHoldEnd)();
+      }
+    });
+
+  const composedGesture = Gesture.Simultaneous(panGesture, holdGesture);
 
   const topCardStyle = useAnimatedStyle(() => {
     const rotate = interpolate(
@@ -218,8 +249,24 @@ export function SwipeableDeck({
         </Animated.View>
       ) : null}
 
-      <GestureDetector gesture={panGesture}>
-        <Animated.View key={cardKey} style={[styles.cardLayer, topCardStyle]}>
+      <GestureDetector gesture={composedGesture}>
+        <Animated.View
+          key={cardKey}
+          style={[
+            styles.cardLayer,
+            topCardStyle,
+            Platform.OS === 'web'
+              ? ({
+                  userSelect: 'none',
+                  WebkitUserSelect: 'none',
+                  WebkitTouchCallout: 'none',
+                } as object)
+              : null,
+          ]}
+          {...(Platform.OS === 'web'
+            ? ({ onContextMenu: (e: { preventDefault: () => void }) => e.preventDefault() } as object)
+            : {})}
+        >
           {currentCard}
 
           {/* 테두리 컬러 글로우 오버레이 */}

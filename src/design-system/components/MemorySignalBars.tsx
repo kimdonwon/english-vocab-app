@@ -7,17 +7,33 @@ import { typography } from '../tokens/typography';
 export interface MemorySignalBarsProps {
   reviewCount: number;
   lapseCount?: number;
+  fsrsStability?: number;
 }
 
 const BAR_HEIGHTS = [6, 9, 12, 15, 18] as const;
 
+function computeSignalLevel(reviewCount: number, fsrsStability?: number): number {
+  if (typeof fsrsStability === 'number' && fsrsStability > 0) {
+    if (fsrsStability >= 60) return 5;
+    if (fsrsStability >= 21) return 4;
+    if (fsrsStability >= 7) return 3;
+    if (fsrsStability >= 2) return 2;
+    return 1;
+  }
+  return Math.max(0, Math.min(5, reviewCount));
+}
+
 /**
- * 망각곡선 복습 숙련도(reviewCount 0~5+)를 5칸 계기판 시그널 바로 시각화.
+ * FSRS 기억 안정성(Stability) 기반 5칸 계기판 시그널 바.
  * lapseCount >= 3 (Leech)이면 버밀리온 경고 도트를 함께 점등한다.
  */
-export function MemorySignalBars({ reviewCount, lapseCount = 0 }: MemorySignalBarsProps) {
+export function MemorySignalBars({
+  reviewCount,
+  lapseCount = 0,
+  fsrsStability,
+}: MemorySignalBarsProps) {
   const colors = useThemeColors();
-  const level = Math.max(0, Math.min(5, reviewCount));
+  const level = computeSignalLevel(reviewCount, fsrsStability);
   const isLeech = lapseCount >= 3;
 
   const activeColor =

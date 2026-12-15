@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -58,6 +58,7 @@ export function StudyScreen({
   const bottomOffset = useSafeBottomOffset(4);
   const isMeaningFirst = mode === 'MEANING_FIRST';
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [isPinned, setIsPinned] = useState(false);
 
   const {
     loading,
@@ -86,6 +87,11 @@ export function StudyScreen({
     folderId,
     initialWordId,
   });
+
+  // 카드가 넘어가면 핀 고정 자동 해제
+  useEffect(() => {
+    setIsPinned(false);
+  }, [cardSerial]);
 
   if (loading) {
     return (
@@ -198,7 +204,34 @@ export function StudyScreen({
           </Text>
         </View>
 
-        <View style={styles.topRightSpacer} />
+        <Pressable
+          onPress={() => setIsPinned((prev) => !prev)}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="뒷면 고정"
+          style={({ pressed }) => [
+            styles.pinButton,
+            {
+              backgroundColor: isPinned ? colors.primary : colors.surface,
+              borderColor: isPinned ? colors.primary : colors.border,
+              opacity: pressed ? 0.72 : 1,
+            },
+          ]}
+        >
+          <Ionicons
+            name={isPinned ? 'pin' : 'pin-outline'}
+            size={15}
+            color={isPinned ? colors.primaryText : colors.textSecondary}
+          />
+          <Text
+            style={[
+              typography.monoMeta,
+              { color: isPinned ? colors.primaryText : colors.textSecondary, fontSize: 10 },
+            ]}
+          >
+            {isPinned ? '고정' : '고정'}
+          </Text>
+        </Pressable>
       </View>
 
       {/* 2px 초슬림 세션 프로그레스 라인 */}
@@ -229,6 +262,8 @@ export function StudyScreen({
           cardKey={`${cardSerial}-${currentWord.id}`}
           onSwipeComplete={handleSwipe}
           onSwipeUp={() => setHistoryOpen(true)}
+          onHoldStart={() => setRevealed(true)}
+          onHoldEnd={() => setRevealed(false)}
           leftLabel="AGAIN"
           rightLabel="GOT IT"
           currentCard={
@@ -239,7 +274,7 @@ export function StudyScreen({
               exampleKo={currentWord.exampleKo}
               isMeaningFirst={isMeaningFirst}
               clozeSentence={currentCloze}
-              isFlipped={isFlipped}
+              isFlipped={isPinned || isFlipped}
               onRevealStart={() => setRevealed(true)}
               onRevealEnd={() => setRevealed(false)}
               onSpeakWord={speakWord}
@@ -247,6 +282,8 @@ export function StudyScreen({
               cardNumber={cardSerial}
               reviewCount={currentWord.reviewCount}
               lapseCount={currentWord.lapseCount}
+              fsrsStability={currentWord.fsrsStability}
+              star={currentWord.star}
             />
           }
           nextCard={
@@ -263,6 +300,8 @@ export function StudyScreen({
                 cardNumber={cardSerial + 1}
                 reviewCount={nextWord.reviewCount}
                 lapseCount={nextWord.lapseCount}
+                fsrsStability={nextWord.fsrsStability}
+                star={nextWord.star}
                 interactive={false}
               />
             ) : null
@@ -270,16 +309,63 @@ export function StudyScreen({
         />
       </View>
 
-      {/* 하단 영역: 컴팩트 별점 캡슐 + 드래그 핸들 바 기록 힌트 */}
+      {/* 하단 영역: [🔊 단어] + 별점 + [🔊 예문] + 드래그 핸들 바 */}
       <View style={[styles.bottomFooter, { paddingBottom: bottomOffset }]}>
-        <View
-          style={[
-            styles.starTray,
-            cardShadow,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-          ]}
-        >
-          <StarRating value={currentWord.star} onChange={updateCurrentStar} size={28} />
+        <View style={styles.thumbBarRow}>
+          <Pressable
+            onPress={speakWord}
+            disabled={isMeaningFirst && !(isPinned || isFlipped)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="단어 발음 듣기"
+            style={({ pressed }) => [
+              styles.thumbAudioBtn,
+              cardShadow,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+                opacity:
+                  isMeaningFirst && !(isPinned || isFlipped)
+                    ? 0.35
+                    : pressed
+                    ? 0.72
+                    : 1,
+              },
+            ]}
+          >
+            <Ionicons name="volume-high-outline" size={16} color={colors.accent} />
+            <Text style={[typography.monoMeta, { color: colors.accent, fontSize: 10 }]}>단어</Text>
+          </Pressable>
+
+          <View
+            style={[
+              styles.starTray,
+              cardShadow,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <StarRating value={currentWord.star} onChange={updateCurrentStar} size={26} />
+          </View>
+
+          <Pressable
+            onPress={speakExample}
+            disabled={!currentWord.exampleEn.trim()}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="예문 듣기"
+            style={({ pressed }) => [
+              styles.thumbAudioBtn,
+              cardShadow,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+                opacity: !currentWord.exampleEn.trim() ? 0.32 : pressed ? 0.72 : 1,
+              },
+            ]}
+          >
+            <Ionicons name="chatbubble-ellipses-outline" size={15} color={colors.accent} />
+            <Text style={[typography.monoMeta, { color: colors.accent, fontSize: 10 }]}>예문</Text>
+          </Pressable>
         </View>
 
         <Pressable
@@ -379,8 +465,29 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  topRightSpacer: {
-    width: 38,
+  pinButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.sm + 2,
+    height: 34,
+    borderRadius: radius.full,
+    borderWidth: 1,
+  },
+  thumbBarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+  },
+  thumbAudioBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.md,
+    height: 44,
+    borderRadius: radius.full,
+    borderWidth: 1,
   },
   slimTrack: {
     height: 2,

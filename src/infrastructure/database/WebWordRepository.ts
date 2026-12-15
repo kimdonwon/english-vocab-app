@@ -1,6 +1,7 @@
 import {
   CreateWordInput,
   Folder,
+  FsrsState,
   StarLevel,
   StudyFilter,
   UpdateWordInput,
@@ -14,6 +15,7 @@ import {
   UNASSIGNED_FOLDER_FILTER,
   WordRepository,
 } from '../../domain/ports/WordRepository';
+import { seedFsrsFromCounts } from '../../domain/services/WordScheduler';
 
 const WORDS_STORAGE_KEY = 'my_vocab_words_v1';
 const FOLDERS_STORAGE_KEY = 'my_vocab_folders_v1';
@@ -71,6 +73,10 @@ function normalizeSeedWord(item: SeedWordRow, fallbackNow: number, index: number
     lapseCount: item.lapseCount ?? 0,
     lastReviewedAt: item.lastReviewedAt ?? null,
     nextReviewAt: item.nextReviewAt ?? null,
+    fsrsStability: 0,
+    fsrsDifficulty: 0,
+    fsrsState: 0,
+    fsrsScheduledDays: 0,
     createdAt,
     updatedAt: item.updatedAt ?? createdAt,
   };
@@ -93,11 +99,24 @@ export class WebWordRepository implements WordRepository {
       if (rawWords) {
         const parsed = JSON.parse(rawWords) as Word[];
         if (Array.isArray(parsed) && parsed.length > 0) {
-          loadedWords = parsed.map((w) => ({
-            ...w,
-            folderId: w.folderId ?? null,
-            lapseCount: w.lapseCount ?? 0,
-          }));
+          loadedWords = parsed.map((w) => {
+            const rc = w.reviewCount ?? 0;
+            const lc = w.lapseCount ?? 0;
+            const hasFsrs = typeof w.fsrsStability === 'number' && typeof w.fsrsState === 'number';
+            const fallback = seedFsrsFromCounts(rc, lc);
+            const rawState = w.fsrsState;
+            const fsrsState: FsrsState =
+              rawState === 1 || rawState === 2 || rawState === 3 ? rawState : 0;
+            return {
+              ...w,
+              folderId: w.folderId ?? null,
+              lapseCount: lc,
+              fsrsStability: hasFsrs ? w.fsrsStability : fallback.fsrsStability,
+              fsrsDifficulty: hasFsrs ? w.fsrsDifficulty : fallback.fsrsDifficulty,
+              fsrsState: hasFsrs ? fsrsState : fallback.fsrsState,
+              fsrsScheduledDays: hasFsrs ? w.fsrsScheduledDays : fallback.fsrsScheduledDays,
+            };
+          });
         }
       }
       const rawFolders = globalThis.localStorage?.getItem(FOLDERS_STORAGE_KEY);
@@ -319,6 +338,10 @@ export class WebWordRepository implements WordRepository {
       lapseCount: 0,
       lastReviewedAt: null,
       nextReviewAt: null,
+      fsrsStability: 0,
+      fsrsDifficulty: 0,
+      fsrsState: 0,
+      fsrsScheduledDays: 0,
       createdAt: now,
       updatedAt: now,
     };
@@ -394,6 +417,10 @@ export class WebWordRepository implements WordRepository {
         lastReviewedAt: outcome.lastReviewedAt,
         nextReviewAt: outcome.nextReviewAt,
         star: outcome.star,
+        fsrsStability: outcome.fsrsStability,
+        fsrsDifficulty: outcome.fsrsDifficulty,
+        fsrsState: outcome.fsrsState,
+        fsrsScheduledDays: outcome.fsrsScheduledDays,
         updatedAt: outcome.lastReviewedAt,
       };
       this.persistWords();

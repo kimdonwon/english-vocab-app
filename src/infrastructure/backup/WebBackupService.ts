@@ -1,5 +1,6 @@
-import { Folder, StarLevel, Word } from '../../domain/models/Word';
+import { Folder, FsrsState, StarLevel, Word } from '../../domain/models/Word';
 import { BackupPayload, BackupService } from '../../domain/ports/BackupService';
+import { seedFsrsFromCounts } from '../../domain/services/WordScheduler';
 
 function normalizeFolder(raw: unknown, fallbackNow: number): Folder | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -34,6 +35,24 @@ function normalizeWord(raw: unknown, fallbackNow: number): Word | null {
   const rawStar = obj.star;
   const star: StarLevel = rawStar === 2 || rawStar === 3 ? rawStar : 1;
 
+  const reviewCount =
+    typeof obj.reviewCount === 'number' && Number.isFinite(obj.reviewCount) && obj.reviewCount >= 0
+      ? Math.floor(obj.reviewCount)
+      : 0;
+  const lapseCount =
+    typeof obj.lapseCount === 'number' && Number.isFinite(obj.lapseCount) && obj.lapseCount >= 0
+      ? Math.floor(obj.lapseCount)
+      : 0;
+
+  const hasFsrs =
+    typeof obj.fsrsStability === 'number' &&
+    Number.isFinite(obj.fsrsStability) &&
+    typeof obj.fsrsState === 'number';
+  const fallbackFsrs = seedFsrsFromCounts(reviewCount, lapseCount);
+  const rawState = obj.fsrsState;
+  const fsrsState: FsrsState =
+    rawState === 1 || rawState === 2 || rawState === 3 ? rawState : 0;
+
   return {
     id: typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : `${fallbackNow}-${Math.random()}`,
     folderId: typeof obj.folderId === 'string' && obj.folderId.trim() ? obj.folderId.trim() : null,
@@ -43,14 +62,8 @@ function normalizeWord(raw: unknown, fallbackNow: number): Word | null {
     exampleKo: typeof obj.exampleKo === 'string' ? obj.exampleKo.trim() : '',
     star,
     exampleSource: obj.exampleSource === 'ai' ? 'ai' : 'manual',
-    reviewCount:
-      typeof obj.reviewCount === 'number' && Number.isFinite(obj.reviewCount) && obj.reviewCount >= 0
-        ? Math.floor(obj.reviewCount)
-        : 0,
-    lapseCount:
-      typeof obj.lapseCount === 'number' && Number.isFinite(obj.lapseCount) && obj.lapseCount >= 0
-        ? Math.floor(obj.lapseCount)
-        : 0,
+    reviewCount,
+    lapseCount,
     lastReviewedAt:
       typeof obj.lastReviewedAt === 'number' && Number.isFinite(obj.lastReviewedAt)
         ? obj.lastReviewedAt
@@ -59,6 +72,16 @@ function normalizeWord(raw: unknown, fallbackNow: number): Word | null {
       typeof obj.nextReviewAt === 'number' && Number.isFinite(obj.nextReviewAt)
         ? obj.nextReviewAt
         : null,
+    fsrsStability: hasFsrs ? (obj.fsrsStability as number) : fallbackFsrs.fsrsStability,
+    fsrsDifficulty:
+      hasFsrs && typeof obj.fsrsDifficulty === 'number' && Number.isFinite(obj.fsrsDifficulty)
+        ? obj.fsrsDifficulty
+        : fallbackFsrs.fsrsDifficulty,
+    fsrsState: hasFsrs ? fsrsState : fallbackFsrs.fsrsState,
+    fsrsScheduledDays:
+      hasFsrs && typeof obj.fsrsScheduledDays === 'number' && Number.isFinite(obj.fsrsScheduledDays)
+        ? Math.max(0, Math.floor(obj.fsrsScheduledDays))
+        : fallbackFsrs.fsrsScheduledDays,
     createdAt:
       typeof obj.createdAt === 'number' && Number.isFinite(obj.createdAt)
         ? obj.createdAt

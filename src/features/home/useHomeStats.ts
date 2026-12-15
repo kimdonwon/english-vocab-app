@@ -43,6 +43,7 @@ export function useHomeStats(
   const [stats, setStats] = useState<WordStats>(INITIAL_STATS);
   const [folders, setFolders] = useState<FolderWithCount[]>([]);
   const [dueCount, setDueCount] = useState(0);
+  const [longTermCount, setLongTermCount] = useState(0);
   const [randomPreviews, setRandomPreviews] = useState<PreviewWordMap>(EMPTY_PREVIEWS);
   const [latestPreviews, setLatestPreviews] = useState<PreviewWordMap>(EMPTY_PREVIEWS);
   const [bestRushScore, setBestRushScore] = useState(() => settingsService.getBestRushScore());
@@ -76,6 +77,7 @@ export function useHomeStats(
 
       const now = Date.now();
       let due = 0;
+      let longTerm = 0;
       const star1Pool: Word[] = [];
       const star2Pool: Word[] = [];
       const star3Pool: Word[] = [];
@@ -83,6 +85,9 @@ export function useHomeStats(
       for (const w of allWords) {
         if (w.nextReviewAt !== null && w.nextReviewAt <= now) {
           due += 1;
+        }
+        if (w.fsrsStability >= 21 || (w.fsrsState === 0 && w.reviewCount >= 4)) {
+          longTerm += 1;
         }
         if (w.star === 1) star1Pool.push(w);
         else if (w.star === 2) star2Pool.push(w);
@@ -92,6 +97,7 @@ export function useHomeStats(
       setStats(nextStats);
       setFolders(folderData.folders);
       setDueCount(due);
+      setLongTermCount(longTerm);
       setRandomPreviews({
         ALL_RANDOM: pickNextWord(allWords, 'ALL_RANDOM', [], now),
         STAR_1: pickNextWord(star1Pool, 'STAR_1', [], now),
@@ -126,6 +132,7 @@ export function useHomeStats(
     stats,
     folders,
     dueCount,
+    longTermCount,
     previewWords,
     bestRushScore,
     dailyProgress,
