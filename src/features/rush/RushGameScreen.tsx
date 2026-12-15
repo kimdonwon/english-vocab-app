@@ -28,7 +28,7 @@ import { StudyFilter } from '../../domain/models/Word';
 import { SettingsService } from '../../domain/ports/SettingsService';
 import { TtsService } from '../../domain/ports/TtsService';
 import { WordRepository } from '../../domain/ports/WordRepository';
-import { INITIAL_LIVES, WRONG_FEEDBACK_MS } from '../../domain/services/RushGameEngine';
+import { INITIAL_LIVES } from '../../domain/services/RushGameEngine';
 import { useRushGame } from './useRushGame';
 
 export interface RushGameScreenProps {
@@ -100,7 +100,6 @@ export function RushGameScreen({
   const popupOpacity = useSharedValue(0);
   const popupY = useSharedValue(10);
   const popupScale = useSharedValue(0.7);
-  const feedbackBarProgress = useSharedValue(1);
 
   useEffect(() => {
     if (phase === 'FEEDBACK' && feedback && !feedback.correct) {
@@ -111,13 +110,8 @@ export function RushGameScreen({
         withTiming(7, { duration: 45 }),
         withTiming(0, { duration: 45 })
       );
-      feedbackBarProgress.value = 1;
-      feedbackBarProgress.value = withTiming(0, {
-        duration: WRONG_FEEDBACK_MS,
-        easing: Easing.linear,
-      });
     }
-  }, [phase, feedback, shakeX, feedbackBarProgress]);
+  }, [phase, feedback, shakeX]);
 
   useEffect(() => {
     if (!hitEvent) return;
@@ -157,10 +151,6 @@ export function RushGameScreen({
   const popupStyle = useAnimatedStyle(() => ({
     opacity: popupOpacity.value,
     transform: [{ translateY: popupY.value }, { scale: popupScale.value }],
-  }));
-
-  const feedbackBarStyle = useAnimatedStyle(() => ({
-    width: `${Math.max(0, Math.round(feedbackBarProgress.value * 100))}%`,
   }));
 
   if (loading) {
@@ -618,7 +608,7 @@ export function RushGameScreen({
                   </Text>
                 </View>
 
-                {/* 오답 / 타임아웃 시 전용 정답 비교 오버레이 (2.4초, 1탭 스킵) */}
+                {/* 오답 / 타임아웃 시 전용 정답 비교 오버레이 (직접 탭할 때까지 유지) */}
                 {phase === 'FEEDBACK' && feedback && !feedback.correct ? (
                   <Pressable
                     onPress={skipFeedback}
@@ -650,25 +640,18 @@ export function RushGameScreen({
                         REAL MEANING
                       </Text>
                       <Text
-                        numberOfLines={3}
+                        numberOfLines={4}
                         style={[typography.titleMedium, styles.centeredText, { color: colors.textPrimary }]}
                       >
                         {feedback.actualMeaning}
                       </Text>
                     </View>
 
-                    <Text style={[typography.caption, { color: colors.textTertiary }]}>
-                      화면을 탭하면 바로 다음 라운드로 이동합니다
-                    </Text>
-
-                    <View style={[styles.feedbackTrack, { backgroundColor: colors.surfaceMuted }]}>
-                      <Animated.View
-                        style={[
-                          styles.feedbackFill,
-                          { backgroundColor: colors.danger },
-                          feedbackBarStyle,
-                        ]}
-                      />
+                    <View style={[styles.continuePill, { backgroundColor: colors.primary }]}>
+                      <Text style={[typography.label, { color: colors.primaryText }]}>
+                        {lives <= 0 ? '결과 보기' : '다음 라운드 계속'}
+                      </Text>
+                      <Ionicons name="arrow-forward" size={15} color={colors.primaryText} />
                     </View>
                   </Pressable>
                 ) : null}
@@ -962,15 +945,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  feedbackTrack: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: 4,
-  },
-  feedbackFill: {
-    height: '100%',
+  continuePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.sm + 3,
+    borderRadius: radius.full,
+    marginTop: spacing.xs,
   },
   flashRing: {
     position: 'absolute',

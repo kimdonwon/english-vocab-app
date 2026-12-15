@@ -8,7 +8,6 @@ import {
   getRushTier,
   INITIAL_LIVES,
   RushQuestion,
-  WRONG_FEEDBACK_MS,
 } from '../../domain/services/RushGameEngine';
 
 export type RushPhase = 'PLAYING' | 'FEEDBACK' | 'GAME_OVER';
@@ -257,13 +256,6 @@ export function useRushGame({
 
       pendingGameOverRef.current = nextLives <= 0;
       clearFeedbackTimer();
-      feedbackTimerRef.current = setTimeout(() => {
-        if (pendingGameOverRef.current) {
-          finalizeGameOver();
-        } else {
-          spawnNextRound(round + 1, 0);
-        }
-      }, WRONG_FEEDBACK_MS);
     },
     [
       clearFeedbackTimer,
@@ -336,7 +328,7 @@ export function useRushGame({
           });
           toastTimerRef.current = setTimeout(() => {
             setFakeToast(null);
-          }, 2200);
+          }, 3000);
         }
 
         spawnNextRound(round + 1, nextCombo);
