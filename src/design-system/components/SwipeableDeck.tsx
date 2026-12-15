@@ -15,7 +15,7 @@ import { radius, spacing } from '../tokens/spacing';
 import { typography } from '../tokens/typography';
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
-const SWIPE_DISTANCE_THRESHOLD = SCREEN_WIDTH * 0.25;
+const SWIPE_DISTANCE_THRESHOLD = Math.min(SCREEN_WIDTH * 0.24, 110);
 const SWIPE_VELOCITY_THRESHOLD = 650;
 const SWIPE_UP_DISTANCE_THRESHOLD = 70;
 const SWIPE_UP_VELOCITY_THRESHOLD = 650;
@@ -40,8 +40,8 @@ export function SwipeableDeck({
   onSwipeComplete,
   onSwipeUp,
   disabled = false,
-  leftLabel = '다시 보기',
-  rightLabel = '암기 완료',
+  leftLabel = 'AGAIN',
+  rightLabel = 'GOT IT',
 }: SwipeableDeckProps) {
   const colors = useThemeColors();
   const translateX = useSharedValue(0);
@@ -105,7 +105,7 @@ export function SwipeableDeck({
             : 'left';
         const targetX = direction === 'right' ? SCREEN_WIDTH * 1.35 : -SCREEN_WIDTH * 1.35;
 
-        translateX.value = withTiming(targetX, { duration: 190 }, (finished) => {
+        translateX.value = withTiming(targetX, { duration: 185 }, (finished) => {
           if (finished) {
             runOnJS(onSwipeComplete)(direction);
           }
@@ -120,7 +120,7 @@ export function SwipeableDeck({
     const rotate = interpolate(
       translateX.value,
       [-SCREEN_WIDTH, 0, SCREEN_WIDTH],
-      [-12, 0, 12],
+      [-11, 0, 11],
       Extrapolation.CLAMP
     );
     return {
@@ -140,8 +140,8 @@ export function SwipeableDeck({
       Extrapolation.CLAMP
     );
     const scale = 0.94 + progress * 0.06;
-    const opacity = 0.8 + progress * 0.2;
-    const offsetY = (1 - progress) * 12;
+    const opacity = 0.78 + progress * 0.22;
+    const offsetY = (1 - progress) * 14;
 
     return {
       opacity,
@@ -149,23 +149,63 @@ export function SwipeableDeck({
     };
   });
 
-  const rightBadgeStyle = useAnimatedStyle(() => ({
+  /** 오른쪽 스와이프: 에메랄드 테두리 글로우 + 회전 고무 도장 스탬프 */
+  const rightGlowStyle = useAnimatedStyle(() => ({
     opacity: interpolate(
       translateX.value,
-      [20, SWIPE_DISTANCE_THRESHOLD],
+      [16, SWIPE_DISTANCE_THRESHOLD],
       [0, 1],
       Extrapolation.CLAMP
     ),
   }));
 
-  const leftBadgeStyle = useAnimatedStyle(() => ({
+  const rightStampStyle = useAnimatedStyle(() => {
+    const opacity = interpolate(
+      translateX.value,
+      [18, SWIPE_DISTANCE_THRESHOLD],
+      [0, 1],
+      Extrapolation.CLAMP
+    );
+    const scale = interpolate(
+      translateX.value,
+      [18, SWIPE_DISTANCE_THRESHOLD],
+      [0.82, 1],
+      Extrapolation.CLAMP
+    );
+    return {
+      opacity,
+      transform: [{ rotate: '-13deg' }, { scale }],
+    };
+  });
+
+  /** 왼쪽 스와이프: 버밀리온 테두리 글로우 + 회전 고무 도장 스탬프 */
+  const leftGlowStyle = useAnimatedStyle(() => ({
     opacity: interpolate(
       translateX.value,
-      [-SWIPE_DISTANCE_THRESHOLD, -20],
+      [-SWIPE_DISTANCE_THRESHOLD, -16],
       [1, 0],
       Extrapolation.CLAMP
     ),
   }));
+
+  const leftStampStyle = useAnimatedStyle(() => {
+    const opacity = interpolate(
+      translateX.value,
+      [-SWIPE_DISTANCE_THRESHOLD, -18],
+      [1, 0],
+      Extrapolation.CLAMP
+    );
+    const scale = interpolate(
+      translateX.value,
+      [-SWIPE_DISTANCE_THRESHOLD, -18],
+      [1, 0.82],
+      Extrapolation.CLAMP
+    );
+    return {
+      opacity,
+      transform: [{ rotate: '13deg' }, { scale }],
+    };
+  });
 
   return (
     <View style={styles.container}>
@@ -182,28 +222,51 @@ export function SwipeableDeck({
         <Animated.View key={cardKey} style={[styles.cardLayer, topCardStyle]}>
           {currentCard}
 
+          {/* 테두리 컬러 글로우 오버레이 */}
           <Animated.View
             pointerEvents="none"
             style={[
-              styles.swipeBadge,
-              styles.rightBadge,
+              styles.glowOverlay,
+              { borderColor: colors.success, backgroundColor: `${colors.success}10` },
+              rightGlowStyle,
+            ]}
+          />
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.glowOverlay,
+              { borderColor: colors.danger, backgroundColor: `${colors.danger}10` },
+              leftGlowStyle,
+            ]}
+          />
+
+          {/* 중앙 상단 전용 아날로그 고무 도장 스탬프 (헤더와 겹침 없음) */}
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.stampBase,
+              styles.rightStamp,
               { backgroundColor: colors.successSoft, borderColor: colors.success },
-              rightBadgeStyle,
+              rightStampStyle,
             ]}
           >
-            <Text style={[typography.label, { color: colors.success }]}>{rightLabel}</Text>
+            <Text style={[typography.monoNumber, styles.stampText, { color: colors.success }]}>
+              {rightLabel}
+            </Text>
           </Animated.View>
 
           <Animated.View
             pointerEvents="none"
             style={[
-              styles.swipeBadge,
-              styles.leftBadge,
+              styles.stampBase,
+              styles.leftStamp,
               { backgroundColor: colors.dangerSoft, borderColor: colors.danger },
-              leftBadgeStyle,
+              leftStampStyle,
             ]}
           >
-            <Text style={[typography.label, { color: colors.danger }]}>{leftLabel}</Text>
+            <Text style={[typography.monoNumber, styles.stampText, { color: colors.danger }]}>
+              {leftLabel}
+            </Text>
           </Animated.View>
         </Animated.View>
       </GestureDetector>
@@ -227,18 +290,32 @@ const styles = StyleSheet.create({
   backLayer: {
     zIndex: 0,
   },
-  swipeBadge: {
+  glowOverlay: {
     position: 'absolute',
-    top: spacing.xl,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    borderRadius: radius.full,
-    borderWidth: 1.5,
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: radius.xl,
+    borderWidth: 2.5,
   },
-  rightBadge: {
+  stampBase: {
+    position: 'absolute',
+    top: 66,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderRadius: radius.sm,
+    borderWidth: 2.5,
+  },
+  rightStamp: {
     left: spacing.xl,
   },
-  leftBadge: {
+  leftStamp: {
     right: spacing.xl,
+  },
+  stampText: {
+    fontSize: 15,
+    letterSpacing: 1.5,
+    fontWeight: '800',
   },
 });

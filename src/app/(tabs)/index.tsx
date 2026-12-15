@@ -23,12 +23,27 @@ export default function HomeTabRoute() {
     });
   };
 
+  const handleStartRush = (filter: StudyFilter) => {
+    router.push({
+      pathname: '/rush',
+      params: {
+        filter,
+      },
+    });
+  };
+
+  const handleAddWord = () => {
+    router.push('/words/form');
+  };
+
   return (
     <HomeScreen
       wordRepository={wordRepository}
       folderRepository={folderRepository}
       settingsService={settingsService}
       onStartStudy={handleStartStudy}
+      onStartRush={handleStartRush}
+      onAddWord={handleAddWord}
     />
   );
 }

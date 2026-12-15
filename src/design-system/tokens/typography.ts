@@ -1,24 +1,42 @@
+import { Platform } from 'react-native';
+
+const MONO_FONT = Platform.select({
+  ios: 'Menlo',
+  android: 'monospace',
+  default: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+});
+
 export const typography = {
+  heroNumber: {
+    fontSize: 40,
+    fontWeight: '800' as const,
+    lineHeight: 46,
+    letterSpacing: -1.2,
+    fontVariant: ['tabular-nums' as const],
+  },
   display: {
     fontSize: 34,
-    fontWeight: '700' as const,
-    lineHeight: 42,
-    letterSpacing: -0.5,
+    fontWeight: '800' as const,
+    lineHeight: 40,
+    letterSpacing: -0.8,
   },
   titleLarge: {
     fontSize: 24,
-    fontWeight: '700' as const,
-    lineHeight: 32,
+    fontWeight: '800' as const,
+    lineHeight: 30,
+    letterSpacing: -0.5,
   },
   titleMedium: {
     fontSize: 19,
     fontWeight: '700' as const,
     lineHeight: 26,
+    letterSpacing: -0.3,
   },
   titleSmall: {
     fontSize: 16,
-    fontWeight: '600' as const,
+    fontWeight: '700' as const,
     lineHeight: 22,
+    letterSpacing: -0.2,
   },
   bodyLarge: {
     fontSize: 17,
@@ -40,4 +58,35 @@ export const typography = {
     fontWeight: '500' as const,
     lineHeight: 16,
   },
+  monoMeta: {
+    fontFamily: MONO_FONT,
+    fontSize: 11,
+    fontWeight: '700' as const,
+    lineHeight: 15,
+    letterSpacing: 0.8,
+  },
+  monoNumber: {
+    fontFamily: MONO_FONT,
+    fontSize: 13,
+    fontWeight: '700' as const,
+    lineHeight: 18,
+    fontVariant: ['tabular-nums' as const],
+  },
 };
+
+/**
+ * 단어 길이에 따른 동적 폰트 스케일링 (긴 단어·숙어 가로/세로 짤림 방어)
+ */
+export function getDynamicWordFontSize(word: string): {
+  fontSize: number;
+  lineHeight: number;
+} {
+  const len = word.trim().length;
+  if (len <= 10) {
+    return { fontSize: 40, lineHeight: 46 };
+  }
+  if (len <= 16) {
+    return { fontSize: 32, lineHeight: 38 };
+  }
+  return { fontSize: 24, lineHeight: 31 };
+}

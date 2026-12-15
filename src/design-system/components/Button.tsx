@@ -11,7 +11,7 @@ import { useThemeColors } from '../tokens/colors';
 import { radius, spacing } from '../tokens/spacing';
 import { typography } from '../tokens/typography';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'danger' | 'ghost';
+export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'danger' | 'ghost' | 'accent';
 
 export interface ButtonProps {
   label: string;
@@ -43,8 +43,10 @@ export function Button({
   const backgroundColor =
     variant === 'primary'
       ? colors.primary
+      : variant === 'accent'
+      ? colors.accentSoft
       : variant === 'secondary'
-      ? colors.primarySoft
+      ? colors.surfaceMuted
       : variant === 'danger'
       ? colors.dangerSoft
       : 'transparent';
@@ -52,8 +54,10 @@ export function Button({
   const textColor =
     variant === 'primary'
       ? colors.primaryText
+      : variant === 'accent'
+      ? colors.accent
       : variant === 'secondary'
-      ? colors.primary
+      ? colors.textPrimary
       : variant === 'danger'
       ? colors.danger
       : colors.textPrimary;
@@ -75,7 +79,8 @@ export function Button({
           backgroundColor,
           borderColor,
           borderWidth: variant === 'outline' || variant === 'danger' ? 1 : 0,
-          opacity: disabled ? 0.45 : pressed ? 0.8 : 1,
+          opacity: disabled ? 0.42 : pressed ? 0.82 : 1,
+          transform: [{ scale: pressed && !disabled ? 0.985 : 1 }],
         },
         fullWidth && styles.fullWidth,
         style,
@@ -86,9 +91,14 @@ export function Button({
       ) : (
         <>
           {leftIcon}
-          <Text style={[typography.label, { color: textColor }]}>{label}</Text>
+          <Text numberOfLines={1} style={[typography.label, { color: textColor }]}>
+            {label}
+          </Text>
           {rightText ? (
-            <Text style={[typography.caption, { color: textColor, opacity: 0.85 }]}>
+            <Text
+              numberOfLines={1}
+              style={[typography.monoMeta, { color: textColor, opacity: 0.78 }]}
+            >
               {rightText}
             </Text>
           ) : null}
@@ -101,7 +111,7 @@ export function Button({
 
 const styles = StyleSheet.create({
   base: {
-    minHeight: 48,
+    minHeight: 50,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
     borderRadius: radius.md,

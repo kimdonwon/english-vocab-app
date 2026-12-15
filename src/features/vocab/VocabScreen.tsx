@@ -18,15 +18,15 @@ import { Button } from '../../design-system/components/Button';
 import { EmptyState } from '../../design-system/components/EmptyState';
 import { StarRating } from '../../design-system/components/StarRating';
 import { useThemeColors } from '../../design-system/tokens/colors';
-import { cardShadow, radius, spacing } from '../../design-system/tokens/spacing';
-import { typography } from '../../design-system/tokens/typography';
+import { useSafeBottomOffset } from '../../design-system/tokens/safeArea';
 import {
-  FolderWithCount,
-  StarLevel,
-  StudyMode,
-  StudyOrder,
-  Word,
-} from '../../domain/models/Word';
+  cardShadow,
+  DOCK_CLEARANCE,
+  radius,
+  spacing,
+} from '../../design-system/tokens/spacing';
+import { typography } from '../../design-system/tokens/typography';
+import { FolderWithCount, StarLevel, Word } from '../../domain/models/Word';
 import { FolderRepository } from '../../domain/ports/FolderRepository';
 import { TtsService } from '../../domain/ports/TtsService';
 import { UNASSIGNED_FOLDER_FILTER, WordRepository } from '../../domain/ports/WordRepository';
@@ -44,9 +44,9 @@ type VocabTab = 'FOLDERS' | 'WORDS';
 
 const STAR_FILTERS: readonly { label: string; value?: StarLevel }[] = [
   { label: '전체', value: undefined },
-  { label: '★ 1', value: 1 },
-  { label: '★★ 2', value: 2 },
-  { label: '★★★ 3', value: 3 },
+  { label: '★1', value: 1 },
+  { label: '★2', value: 2 },
+  { label: '★3', value: 3 },
 ];
 
 export function VocabScreen({
@@ -58,6 +58,7 @@ export function VocabScreen({
   onOpenFolder,
 }: VocabScreenProps) {
   const colors = useThemeColors();
+  const bottomOffset = useSafeBottomOffset(8);
   const [activeTab, setActiveTab] = useState<VocabTab>('FOLDERS');
 
   // Folders state
@@ -66,6 +67,7 @@ export function VocabScreen({
   const [folderModalOpen, setFolderModalOpen] = useState(false);
   const [editingFolder, setEditingFolder] = useState<FolderWithCount | null>(null);
   const [folderNameInput, setFolderNameInput] = useState('');
+  const [menuFolder, setMenuFolder] = useState<FolderWithCount | null>(null);
 
   // Words state
   const [query, setQuery] = useState('');
@@ -98,7 +100,6 @@ export function VocabScreen({
     }, [loadData])
   );
 
-  // Folder CRUD
   const openCreateFolder = () => {
     setEditingFolder(null);
     setFolderNameInput('');
@@ -106,6 +107,7 @@ export function VocabScreen({
   };
 
   const openRenameFolder = (folder: FolderWithCount) => {
+    setMenuFolder(null);
     setEditingFolder(folder);
     setFolderNameInput(folder.name);
     setFolderModalOpen(true);
@@ -120,41 +122,45 @@ export function VocabScreen({
       await folderRepository.create(trimmed);
     }
     setFolderModalOpen(false);
+    setFolderNameInput('');
+    setEditingFolder(null);
     await loadData();
   };
 
   const handleDeleteFolder = (folder: FolderWithCount) => {
-    const runDelete = async () => {
+    setMenuFolder(null);
+    const doDelete = async () => {
       await folderRepository.delete(folder.id);
       await loadData();
     };
+    const msg = `"${folder.name}" 폴더를 삭제할까요?\n폴더 안의 단어들은 삭제되지 않고 '미분류'로 이동합니다.`;
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      if (
-        window.confirm(
-          `"${folder.name}" 폴더를 삭제할까요?\n(안의 단어는 삭제되지 않고 미분류로 이동됩니다.)`
-        )
-      ) {
-        void runDelete();
+      if (window.confirm(msg)) {
+        void doDelete();
       }
       return;
     }
-    Alert.alert(
-      '폴더 삭제',
-      `"${folder.name}" 폴더를 삭제할까요?\n(안의 단어는 삭제되지 않고 미분류로 이동됩니다.)`,
-      [
-        { text: '취소', style: 'cancel' },
-        { text: '삭제', style: 'destructive', onPress: () => void runDelete() },
-      ]
-    );
+    Alert.alert('폴더 삭제', msg, [
+      { text: '취소', style: 'cancel' },
+      { text: '삭제', style: 'destructive', onPress: () => void doDelete() },
+    ]);
   };
 
-  // Word actions
+  const handleStarChange = useCallback(
+    (item: Word, nextStar: StarLevel) => {
+      setWords((prev) =>
+        prev.map((w) => (w.id === item.id ? { ...w, star: nextStar } : w))
+      );
+      void wordRepository.updateStar(item.id, nextStar);
+    },
+    [wordRepository]
+  );
+
   const handleDeleteWord = useCallback(
     (item: Word) => {
       const doDelete = async () => {
         await wordRepository.delete(item.id);
-        setWords((prev) => prev.filter((w) => w.id !== item.id));
-        setTotalWords((prev) => Math.max(0, prev - 1));
+        await loadData();
       };
       if (Platform.OS === 'web' && typeof window !== 'undefined') {
         if (window.confirm(`"${item.word}" 단어를 삭제할까요?`)) {
@@ -167,153 +173,181 @@ export function VocabScreen({
         { text: '삭제', style: 'destructive', onPress: () => void doDelete() },
       ]);
     },
-    [wordRepository]
+    [wordRepository, loadData]
   );
 
-  const handleStarChange = useCallback(
-    (item: Word, nextStar: StarLevel) => {
-      setWords((prev) =>
-        prev.map((w) => (w.id === item.id ? { ...w, star: nextStar } : w))
-      );
-      void wordRepository.updateStar(item.id, nextStar);
-    },
-    [wordRepository]
-  );
+  const spineColors = [colors.primary, colors.accent, colors.success, colors.starActive, colors.danger];
 
-  const gridFolders: (FolderWithCount & { isUnassigned?: boolean })[] =
-    unassignedCount > 0
+  const gridFolders: (FolderWithCount & { isUnassigned?: boolean })[] = [
+    ...folders,
+    ...(unassignedCount > 0
       ? [
-          ...folders,
           {
             id: UNASSIGNED_FOLDER_FILTER,
-            name: '미분류',
+            name: '미분류 단어',
             wordCount: unassignedCount,
+            reviewedCount: 0,
             createdAt: 0,
             updatedAt: 0,
             isUnassigned: true,
           },
         ]
-      : folders;
+      : []),
+  ];
 
   const renderFolderCard = ({
     item,
+    index,
   }: {
     item: FolderWithCount & { isUnassigned?: boolean };
-  }) => (
-    <Pressable
-      onPress={() => onOpenFolder(item.id, item.name)}
-      style={({ pressed }) => [
-        styles.gridCard,
-        {
-          backgroundColor: colors.surface,
-          borderColor: colors.border,
-          opacity: pressed ? 0.8 : 1,
-        },
-      ]}
-    >
-      <View style={styles.gridCardTop}>
-        <View
-          style={[
-            styles.folderIcon,
-            {
-              backgroundColor: item.isUnassigned ? colors.surfaceMuted : colors.primarySoft,
-            },
-          ]}
-        >
-          <Ionicons
-            name={item.isUnassigned ? 'file-tray-outline' : 'folder-outline'}
-            size={18}
-            color={item.isUnassigned ? colors.textSecondary : colors.primary}
-          />
-        </View>
-        {!item.isUnassigned ? (
-          <View style={styles.gridCardActions}>
-            <Pressable
-              onPress={(e) => {
-                e.stopPropagation();
-                openRenameFolder(item);
-              }}
-              hitSlop={8}
-            >
-              <Ionicons name="pencil-outline" size={15} color={colors.textTertiary} />
-            </Pressable>
-            <Pressable
-              onPress={(e) => {
-                e.stopPropagation();
-                handleDeleteFolder(item);
-              }}
-              hitSlop={8}
-            >
-              <Ionicons name="trash-outline" size={15} color={colors.danger} />
-            </Pressable>
-          </View>
-        ) : null}
-      </View>
+    index: number;
+  }) => {
+    const spineColor = item.isUnassigned
+      ? colors.textTertiary
+      : spineColors[index % spineColors.length];
+    const reviewed = item.reviewedCount ?? 0;
+    const progress = item.wordCount > 0 ? Math.min(1, reviewed / item.wordCount) : 0;
+    const indexNum = item.isUnassigned ? '--' : String(index + 1).padStart(2, '0');
 
-      <Text
-        numberOfLines={1}
-        style={[typography.titleSmall, { color: colors.textPrimary, marginTop: spacing.md }]}
+    return (
+      <Pressable
+        onPress={() => onOpenFolder(item.id, item.name)}
+        style={({ pressed }) => [
+          styles.spineCard,
+          cardShadow,
+          {
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+            shadowColor: colors.shadow,
+            opacity: pressed ? 0.8 : 1,
+          },
+        ]}
       >
-        {item.name}
-      </Text>
-      <Text style={[typography.caption, { color: colors.textSecondary, marginTop: 2 }]}>
-        {item.wordCount.toLocaleString()}개 단어
-      </Text>
-    </Pressable>
-  );
+        <View style={[styles.spineBar, { backgroundColor: spineColor }]} />
+        <View style={styles.spineBody}>
+          <View style={styles.spineTop}>
+            <Text style={[typography.monoNumber, { color: colors.textTertiary }]}>{indexNum}</Text>
+            {!item.isUnassigned ? (
+              <Pressable
+                onPress={(e) => {
+                  e.stopPropagation();
+                  setMenuFolder(item);
+                }}
+                hitSlop={10}
+                style={styles.menuBtn}
+              >
+                <Ionicons name="ellipsis-horizontal" size={16} color={colors.textTertiary} />
+              </Pressable>
+            ) : (
+              <View style={styles.menuBtn} />
+            )}
+          </View>
+
+          <Text
+            numberOfLines={2}
+            style={[typography.titleSmall, { color: colors.textPrimary, marginTop: spacing.xs }]}
+          >
+            {item.name}
+          </Text>
+
+          <View style={styles.spineFooter}>
+            <View style={styles.spineMetaRow}>
+              <Text style={[typography.monoMeta, { color: colors.textSecondary, fontSize: 10 }]}>
+                {item.wordCount.toLocaleString()} WORDS
+              </Text>
+              {!item.isUnassigned && item.wordCount > 0 ? (
+                <Text style={[typography.monoMeta, { color: colors.textTertiary, fontSize: 10 }]}>
+                  {Math.round(progress * 100)}%
+                </Text>
+              ) : null}
+            </View>
+            {!item.isUnassigned ? (
+              <View style={[styles.miniTrack, { backgroundColor: colors.surfaceMuted }]}>
+                <View
+                  style={[
+                    styles.miniFill,
+                    {
+                      width: `${Math.round(progress * 100)}%`,
+                      backgroundColor: progress >= 1 ? colors.success : spineColor,
+                    },
+                  ]}
+                />
+              </View>
+            ) : null}
+          </View>
+        </View>
+      </Pressable>
+    );
+  };
+
+  const getMemoryDotColor = (word: Word): string => {
+    if (word.lapseCount >= 3) return colors.danger;
+    if (word.reviewCount >= 3) return colors.success;
+    if (word.reviewCount >= 1) return colors.accent;
+    return colors.starInactive;
+  };
 
   const renderWordRow = useCallback(
     ({ item }: { item: Word }) => (
       <Pressable
         onPress={() => onEditWord(item.id)}
-        style={[
-          styles.wordCard,
-          { backgroundColor: colors.surface, borderColor: colors.border },
+        style={({ pressed }) => [
+          styles.dictRow,
+          {
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+            opacity: pressed ? 0.8 : 1,
+          },
         ]}
       >
-        <View style={styles.wordRowTop}>
-          <View style={styles.wordTitleWrap}>
-            <Text style={[typography.titleMedium, { color: colors.textPrimary }]}>
+        <View style={styles.dictLeft}>
+          <View style={styles.dictTitleRow}>
+            <View style={[styles.memDot, { backgroundColor: getMemoryDotColor(item) }]} />
+            <Text
+              numberOfLines={1}
+              style={[typography.titleSmall, styles.flexOne, { color: colors.textPrimary }]}
+            >
               {item.word}
             </Text>
-            <Pressable
-              onPress={(e) => {
-                e.stopPropagation();
-                ttsService.speak(item.word);
-              }}
-              hitSlop={8}
-            >
-              <Ionicons name="volume-high-outline" size={18} color={colors.primary} />
-            </Pressable>
           </View>
-          <StarRating
-            value={item.star}
-            onChange={(next) => handleStarChange(item, next)}
-            size={18}
-          />
+          <Text
+            numberOfLines={2}
+            style={[typography.body, { color: colors.textSecondary, marginTop: 3 }]}
+          >
+            {item.meaning}
+          </Text>
+          <View style={styles.dictMetaRow}>
+            <Text style={[typography.monoMeta, { color: colors.textTertiary, fontSize: 10 }]}>
+              REV {item.reviewCount}
+            </Text>
+            <StarRating
+              value={item.star}
+              onChange={(next) => handleStarChange(item, next)}
+              size={14}
+            />
+          </View>
         </View>
 
-        <Text
-          numberOfLines={2}
-          style={[typography.body, { color: colors.textSecondary, marginTop: spacing.xs }]}
-        >
-          {item.meaning}
-        </Text>
-
-        <View style={styles.wordRowBottom}>
-          <Text style={[typography.caption, { color: colors.textTertiary }]}>
-            복습 {item.reviewCount}회
-          </Text>
+        <View style={styles.dictActions}>
+          <Pressable
+            onPress={(e) => {
+              e.stopPropagation();
+              ttsService.speak(item.word);
+            }}
+            hitSlop={8}
+            style={[styles.circleAction, { backgroundColor: colors.accentSoft }]}
+          >
+            <Ionicons name="volume-high-outline" size={16} color={colors.accent} />
+          </Pressable>
           <Pressable
             onPress={(e) => {
               e.stopPropagation();
               handleDeleteWord(item);
             }}
             hitSlop={8}
-            style={styles.deleteBtn}
+            style={[styles.circleAction, { backgroundColor: colors.dangerSoft }]}
           >
-            <Ionicons name="trash-outline" size={14} color={colors.danger} />
-            <Text style={[typography.caption, { color: colors.danger }]}>삭제</Text>
+            <Ionicons name="trash-outline" size={15} color={colors.danger} />
           </Pressable>
         </View>
       </Pressable>
@@ -321,24 +355,49 @@ export function VocabScreen({
     [colors, handleDeleteWord, handleStarChange, onEditWord, ttsService]
   );
 
+  const listBottomPadding = DOCK_CLEARANCE + bottomOffset;
+
   return (
     <SafeAreaView
       edges={['top']}
       style={[styles.safeArea, { backgroundColor: colors.background }]}
     >
       <View style={styles.inner}>
-        {/* 상단 세그먼트 전환 */}
+        {/* 상단 헤더 */}
         <View style={styles.topHeader}>
           <Text style={[typography.titleLarge, { color: colors.textPrimary }]}>단어장</Text>
+          {activeTab === 'FOLDERS' ? (
+            <Pressable
+              onPress={openCreateFolder}
+              style={({ pressed }) => [
+                styles.newFolderBtn,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
+                  opacity: pressed ? 0.72 : 1,
+                },
+              ]}
+            >
+              <Ionicons name="folder-open-outline" size={14} color={colors.textPrimary} />
+              <Text style={[typography.caption, { color: colors.textPrimary, fontWeight: '700' }]}>
+                + 새 폴더
+              </Text>
+            </Pressable>
+          ) : (
+            <Text style={[typography.monoMeta, { color: colors.textTertiary }]}>
+              {words.length.toLocaleString()} MATCHED
+            </Text>
+          )}
         </View>
 
+        {/* 세그먼트 전환 */}
         <View style={[styles.segmentBar, { backgroundColor: colors.surfaceMuted }]}>
           <Pressable
             onPress={() => setActiveTab('FOLDERS')}
             style={[
               styles.segmentItem,
               activeTab === 'FOLDERS' && {
-                backgroundColor: colors.surface,
+                backgroundColor: colors.surfaceElevated,
               },
             ]}
           >
@@ -346,12 +405,11 @@ export function VocabScreen({
               style={[
                 typography.label,
                 {
-                  color:
-                    activeTab === 'FOLDERS' ? colors.textPrimary : colors.textSecondary,
+                  color: activeTab === 'FOLDERS' ? colors.textPrimary : colors.textSecondary,
                 },
               ]}
             >
-              폴더 ({folders.length})
+              덱 선반 ({folders.length})
             </Text>
           </Pressable>
           <Pressable
@@ -359,7 +417,7 @@ export function VocabScreen({
             style={[
               styles.segmentItem,
               activeTab === 'WORDS' && {
-                backgroundColor: colors.surface,
+                backgroundColor: colors.surfaceElevated,
               },
             ]}
           >
@@ -367,35 +425,27 @@ export function VocabScreen({
               style={[
                 typography.label,
                 {
-                  color:
-                    activeTab === 'WORDS' ? colors.textPrimary : colors.textSecondary,
+                  color: activeTab === 'WORDS' ? colors.textPrimary : colors.textSecondary,
                 },
               ]}
             >
-              전체 단어 ({totalWords.toLocaleString()})
+              사전 목록 ({totalWords.toLocaleString()})
             </Text>
           </Pressable>
         </View>
 
         {activeTab === 'FOLDERS' ? (
-          <>
-            <View style={styles.folderSubBar}>
-              <Text style={[typography.caption, { color: colors.textSecondary }]}>
-                폴더를 누르면 단어 목록을 확인하고 학습할 수 있습니다
-              </Text>
-            </View>
-
-            <FlatList
-              key="folders-grid"
-              style={styles.flexOne}
-              data={gridFolders}
-              numColumns={2}
-              keyExtractor={(item) => item.id}
-              renderItem={renderFolderCard}
-              columnWrapperStyle={styles.gridRow}
-              contentContainerStyle={styles.gridContent}
-            />
-          </>
+          <FlatList
+            key="folders-grid"
+            style={styles.flexOne}
+            data={gridFolders}
+            numColumns={2}
+            keyExtractor={(item) => item.id}
+            renderItem={renderFolderCard}
+            columnWrapperStyle={styles.gridRow}
+            contentContainerStyle={[styles.gridContent, { paddingBottom: listBottomPadding }]}
+            showsVerticalScrollIndicator={false}
+          />
         ) : (
           <>
             <View style={styles.searchControls}>
@@ -405,7 +455,7 @@ export function VocabScreen({
                   { backgroundColor: colors.surface, borderColor: colors.border },
                 ]}
               >
-                <Ionicons name="search" size={18} color={colors.textTertiary} />
+                <Ionicons name="search" size={17} color={colors.textTertiary} />
                 <TextInput
                   value={query}
                   onChangeText={setQuery}
@@ -419,14 +469,14 @@ export function VocabScreen({
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.filterChipsRow}
+                contentContainerStyle={styles.chipRow}
               >
-                {STAR_FILTERS.map((opt) => {
-                  const active = starFilter === opt.value;
+                {STAR_FILTERS.map((sf) => {
+                  const active = starFilter === sf.value;
                   return (
                     <Pressable
-                      key={opt.label}
-                      onPress={() => setStarFilter(opt.value)}
+                      key={sf.label}
+                      onPress={() => setStarFilter(sf.value)}
                       style={[
                         styles.chip,
                         {
@@ -438,57 +488,35 @@ export function VocabScreen({
                       <Text
                         style={[
                           typography.caption,
-                          { color: active ? colors.primaryText : colors.textSecondary },
+                          {
+                            color: active ? colors.primaryText : colors.textPrimary,
+                            fontWeight: '700',
+                          },
                         ]}
                       >
-                        {opt.label}
+                        {sf.label}
                       </Text>
                     </Pressable>
                   );
                 })}
-                <View style={[styles.chipDivider, { backgroundColor: colors.border }]} />
-                <Pressable
-                  onPress={() => setFolderFilter(undefined)}
-                  style={[
-                    styles.chip,
-                    {
-                      backgroundColor:
-                        folderFilter === undefined ? colors.primarySoft : colors.surface,
-                      borderColor:
-                        folderFilter === undefined ? colors.primary : colors.border,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      typography.caption,
-                      {
-                        color:
-                          folderFilter === undefined ? colors.primary : colors.textSecondary,
-                      },
-                    ]}
-                  >
-                    모든 폴더
-                  </Text>
-                </Pressable>
                 {folders.map((f) => {
                   const active = folderFilter === f.id;
                   return (
                     <Pressable
                       key={f.id}
-                      onPress={() => setFolderFilter(f.id)}
+                      onPress={() => setFolderFilter(active ? undefined : f.id)}
                       style={[
                         styles.chip,
                         {
-                          backgroundColor: active ? colors.primarySoft : colors.surface,
-                          borderColor: active ? colors.primary : colors.border,
+                          backgroundColor: active ? colors.accent : colors.surface,
+                          borderColor: active ? colors.accent : colors.border,
                         },
                       ]}
                     >
                       <Text
                         style={[
                           typography.caption,
-                          { color: active ? colors.primary : colors.textSecondary },
+                          { color: active ? '#FFFDF9' : colors.textSecondary, fontWeight: '600' },
                         ]}
                       >
                         {f.name}
@@ -501,8 +529,10 @@ export function VocabScreen({
 
             {!loading && words.length === 0 ? (
               <EmptyState
-                title="표시할 단어가 없습니다"
-                description="다른 검색어를 입력하거나 우측 하단 + 버튼으로 단어를 추가해 보세요."
+                title="검색된 단어가 없습니다"
+                description="검색어/필터를 바꾸거나 하단 + 버튼으로 새 단어를 추가해 보세요."
+                actionLabel="새 단어 추가"
+                onAction={onAddWord}
               />
             ) : (
               <FlatList
@@ -511,42 +541,63 @@ export function VocabScreen({
                 data={words}
                 keyExtractor={(item) => item.id}
                 renderItem={renderWordRow}
-                contentContainerStyle={styles.wordListContent}
-                initialNumToRender={15}
-                maxToRenderPerBatch={20}
-                windowSize={7}
+                contentContainerStyle={[styles.wordListContent, { paddingBottom: listBottomPadding }]}
+                showsVerticalScrollIndicator={false}
               />
             )}
           </>
         )}
-
-        {/* 우측 하단 플로팅 액션 버튼 (FAB) */}
-        <Pressable
-          onPress={activeTab === 'FOLDERS' ? openCreateFolder : onAddWord}
-          accessibilityRole="button"
-          accessibilityLabel={activeTab === 'FOLDERS' ? '새 폴더 추가' : '새 단어 등록'}
-          style={({ pressed }) => [
-            styles.fab,
-            cardShadow,
-            {
-              backgroundColor: colors.primary,
-              shadowColor: colors.shadow,
-              opacity: pressed ? 0.85 : 1,
-            },
-          ]}
-        >
-          <Ionicons name="add" size={28} color={colors.primaryText} />
-        </Pressable>
       </View>
 
-      {/* 폴더 생성/이름 수정 모달 */}
+      {/* 폴더 액션 시트 모달 (...) */}
+      <Modal
+        visible={Boolean(menuFolder)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMenuFolder(null)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setMenuFolder(null)}>
+          <Pressable
+            style={[
+              styles.menuCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <Text style={[typography.titleSmall, { color: colors.textPrimary }]}>
+              {menuFolder?.name}
+            </Text>
+            <View style={styles.menuActions}>
+              <Button
+                label="폴더 이름 변경"
+                variant="secondary"
+                leftIcon={<Ionicons name="pencil-outline" size={16} color={colors.textPrimary} />}
+                onPress={() => {
+                  if (menuFolder) openRenameFolder(menuFolder);
+                }}
+                fullWidth
+              />
+              <Button
+                label="폴더 삭제"
+                variant="danger"
+                leftIcon={<Ionicons name="trash-outline" size={16} color={colors.danger} />}
+                onPress={() => {
+                  if (menuFolder) handleDeleteFolder(menuFolder);
+                }}
+                fullWidth
+              />
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* 폴더 생성 / 이름 변경 모달 */}
       <Modal
         visible={folderModalOpen}
         transparent
         animationType="fade"
         onRequestClose={() => setFolderModalOpen(false)}
       >
-        <View style={styles.modalOverlay}>
+        <View style={styles.modalBackdrop}>
           <View
             style={[
               styles.modalCard,
@@ -559,19 +610,19 @@ export function VocabScreen({
             <TextInput
               value={folderNameInput}
               onChangeText={setFolderNameInput}
-              placeholder="예: 토익 필수, Day 36"
+              placeholder="예: 토익 필수, 비즈니스 회화"
               placeholderTextColor={colors.textTertiary}
               autoFocus
               style={[
                 styles.modalInput,
                 {
-                  backgroundColor: colors.background,
+                  backgroundColor: colors.surfaceMuted,
                   borderColor: colors.border,
                   color: colors.textPrimary,
                 },
               ]}
             />
-            <View style={styles.modalButtons}>
+            <View style={styles.modalActions}>
               <Button
                 label="취소"
                 variant="outline"
@@ -598,96 +649,117 @@ const styles = StyleSheet.create({
   },
   inner: {
     flex: 1,
-    maxWidth: 640,
     width: '100%',
+    maxWidth: 560,
     alignSelf: 'center',
   },
-  topHeader: {
-    paddingHorizontal: spacing.xl,
-    paddingTop: spacing.lg,
-    paddingBottom: spacing.md,
-  },
-  segmentBar: {
-    flexDirection: 'row',
-    marginHorizontal: spacing.xl,
-    padding: 4,
-    borderRadius: radius.md,
-    marginBottom: spacing.md,
-  },
-  segmentItem: {
+  flexOne: {
     flex: 1,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.sm,
-    alignItems: 'center',
   },
-  folderSubBar: {
+  topHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.xl,
-    marginBottom: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.sm,
   },
-  miniOrderPill: {
+  newFolderBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
     paddingHorizontal: spacing.md,
     paddingVertical: 6,
     borderRadius: radius.full,
     borderWidth: 1,
   },
+  segmentBar: {
+    flexDirection: 'row',
+    marginHorizontal: spacing.lg,
+    marginBottom: spacing.md,
+    padding: 4,
+    borderRadius: radius.md,
+    gap: 4,
+  },
+  segmentItem: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 9,
+    borderRadius: radius.sm + 2,
+  },
   gridContent: {
-    paddingHorizontal: spacing.xl,
-    paddingBottom: 96,
+    paddingHorizontal: spacing.lg,
     gap: spacing.md,
   },
   gridRow: {
     gap: spacing.md,
   },
-  gridCard: {
+  spineCard: {
     flex: 1,
+    minHeight: 118,
     borderRadius: radius.lg,
     borderWidth: 1,
-    padding: spacing.lg,
+    flexDirection: 'row',
+    overflow: 'hidden',
   },
-  gridCardTop: {
+  spineBar: {
+    width: 5,
+  },
+  spineBody: {
+    flex: 1,
+    padding: spacing.md,
+    justifyContent: 'space-between',
+  },
+  spineTop: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  folderIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: radius.sm,
-    alignItems: 'center',
+  menuBtn: {
+    width: 24,
+    height: 24,
+    alignItems: 'flex-end',
     justifyContent: 'center',
   },
-  gridCardActions: {
+  spineFooter: {
+    marginTop: spacing.sm,
+    gap: 5,
+  },
+  spineMetaRow: {
     flexDirection: 'row',
-    gap: spacing.md,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  miniTrack: {
+    height: 4,
+    borderRadius: radius.full,
+    overflow: 'hidden',
+  },
+  miniFill: {
+    height: '100%',
+    borderRadius: radius.full,
   },
   searchControls: {
-    paddingHorizontal: spacing.xl,
+    paddingHorizontal: spacing.lg,
     gap: spacing.sm,
-    marginBottom: spacing.md,
+    marginBottom: spacing.sm,
   },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    borderWidth: 1,
-    borderRadius: radius.md,
     paddingHorizontal: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    height: 44,
   },
   searchInput: {
     flex: 1,
-    paddingVertical: spacing.md,
     fontSize: 15,
   },
-  filterChipsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
+  chipRow: {
+    gap: spacing.xs + 2,
     paddingVertical: 2,
   },
   chip: {
@@ -696,81 +768,86 @@ const styles = StyleSheet.create({
     borderRadius: radius.full,
     borderWidth: 1,
   },
-  chipDivider: {
-    width: 1,
-    height: 18,
-    marginHorizontal: 4,
-  },
   wordListContent: {
-    paddingHorizontal: spacing.xl,
-    paddingBottom: 96,
+    paddingHorizontal: spacing.lg,
+    gap: spacing.sm,
+  },
+  dictRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
     gap: spacing.md,
   },
-  wordCard: {
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    padding: spacing.lg,
-  },
-  wordRowTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-  },
-  wordTitleWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
+  dictLeft: {
     flex: 1,
   },
-  wordRowBottom: {
+  dictTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: spacing.md,
+    gap: spacing.sm,
   },
-  deleteBtn: {
+  memDot: {
+    width: 7,
+    height: 7,
+    borderRadius: radius.full,
+  },
+  dictMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: spacing.md,
+    marginTop: spacing.xs + 2,
   },
-  fab: {
-    position: 'absolute',
-    right: spacing.xl,
-    bottom: spacing.xl,
-    width: 56,
-    height: 56,
+  dictActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs + 2,
+  },
+  circleAction: {
+    width: 34,
+    height: 34,
     borderRadius: radius.full,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  modalOverlay: {
+  modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    backgroundColor: 'rgba(0,0,0,0.48)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: spacing.xl,
   },
-  modalCard: {
+  menuCard: {
     width: '100%',
-    maxWidth: 400,
+    maxWidth: 340,
     borderRadius: radius.xl,
     borderWidth: 1,
     padding: spacing.xl,
-    gap: spacing.lg,
+    gap: spacing.md,
+  },
+  menuActions: {
+    gap: spacing.sm,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 380,
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    padding: spacing.xl,
+    gap: spacing.md,
   },
   modalInput: {
     borderWidth: 1,
     borderRadius: radius.md,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.md,
     paddingVertical: spacing.md,
     fontSize: 16,
   },
-  modalButtons: {
+  modalActions: {
     flexDirection: 'row',
     gap: spacing.sm,
-  },
-  flexOne: {
-    flex: 1,
+    marginTop: spacing.xs,
   },
 });

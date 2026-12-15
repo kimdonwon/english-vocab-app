@@ -44,5 +44,12 @@
 ---
 
 ## 4. 배포 반영 구분
-- **앱 내부 UI 아이콘 (3장):** TypeScript/JS 코드 수정이므로 `.apk` 재빌드 없이 **GitHub `main` push → EAS Update(OTA)** 로 즉시 반영 가능.
-- **앱 홈 화면 아이콘 · 스플래시 (2장):** 네이티브 리소스(`assets/*.png`, `app.json`) 변경이므로 **EAS Build (`.apk` 재빌드)** 후 1회 덮어쓰기 설치 필요.
+- **앱 내부 UI 아이콘 (3장):** TypeScript/JS 코드 수정이므로 `.apk` 재빌드 없이 **GitHub `main` push → EAS Update(OTA)** 로 즉시 반영 가능. (v1.2 완료)
+- **앱 홈 화면 아이콘 · 스플래시 (2장):** 네이티브 리소스(`assets/*.png`, `app.json`) 변경이므로 **EAS Build (`.apk` 재빌드)** 후 1회 덮어쓰기 설치 필요. (안 2 `V` 카드 모노그램으로 1차 생성 완료)
+
+---
+
+## 5. v2.0 UI/UX 전면 리디자인 확장 계획 (`VOCA // INDEX`)
+- 기존 파란색(`#2563EB`) + 1px 회색 테두리 기반 v1.x UI를 전면 탈피하여, **Warm Paper & Carbon Ink + Signal Accents** 기반의 독창적 디자인(`VOCA // INDEX`)으로 개편하는 상세 계획을 수립했다.
+- 전체 컬러·타이포 토큰, 4대 핵심 유저 플로우, 플로팅 캡슐 독 + 전 탭 `+` 오브, 도트 매트릭스 목표, 라이브 프리뷰 티켓, 기억 강도 시그널 바, Blind Peek 등은 [docs/UI_REDESIGN_V2.md](./UI_REDESIGN_V2.md)에 상세히 문서화되어 있다.
+- 추후 `.apk` 재빌드 시 앱 아이콘 역시 `#141413` 카본 블랙 + `#FFFDF9` 인덱스 카드 + `#FF4D2D` 버밀리온 코너 도트 테마로 동기화 예정.

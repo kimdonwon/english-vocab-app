@@ -9,6 +9,7 @@ export interface Folder {
 
 export interface FolderWithCount extends Folder {
   wordCount: number;
+  reviewedCount?: number;
 }
 
 export interface Word {

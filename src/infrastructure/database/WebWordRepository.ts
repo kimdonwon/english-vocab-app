@@ -169,17 +169,25 @@ export class WebWordRepository implements WordRepository {
     return [...this.folders].sort((a, b) => a.createdAt - b.createdAt);
   }
 
-  getWordCountByFolderInternal(): { counts: Map<string, number>; unassignedCount: number } {
+  getWordCountByFolderInternal(): {
+    counts: Map<string, number>;
+    reviewedCounts: Map<string, number>;
+    unassignedCount: number;
+  } {
     const counts = new Map<string, number>();
+    const reviewedCounts = new Map<string, number>();
     let unassignedCount = 0;
     for (const w of this.words) {
       if (!w.folderId) {
         unassignedCount += 1;
       } else {
         counts.set(w.folderId, (counts.get(w.folderId) ?? 0) + 1);
+        if (w.reviewCount > 0) {
+          reviewedCounts.set(w.folderId, (reviewedCounts.get(w.folderId) ?? 0) + 1);
+        }
       }
     }
-    return { counts, unassignedCount };
+    return { counts, reviewedCounts, unassignedCount };
   }
 
   createFolderInternal(name: string): Folder {

@@ -8,11 +8,12 @@ export class WebFolderRepository implements FolderRepository {
 
   async getAllWithCounts(): Promise<{ folders: FolderWithCount[]; unassignedCount: number }> {
     const folders = this.store.getFoldersInternal();
-    const { counts, unassignedCount } = this.store.getWordCountByFolderInternal();
+    const { counts, reviewedCounts, unassignedCount } = this.store.getWordCountByFolderInternal();
     return {
       folders: folders.map((f) => ({
         ...f,
         wordCount: counts.get(f.id) ?? 0,
+        reviewedCount: reviewedCounts.get(f.id) ?? 0,
       })),
       unassignedCount,
     };

@@ -47,6 +47,16 @@ export default function FolderDetailRoute() {
           },
         })
       }
+      onStartRush={() =>
+        router.push({
+          pathname: '/rush',
+          params: {
+            filter: 'ALL_RANDOM',
+            folderId,
+            folderName,
+          },
+        })
+      }
     />
   );
 }

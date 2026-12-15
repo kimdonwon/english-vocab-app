@@ -1,4 +1,5 @@
-import React from 'react';
+import { Ionicons } from '@expo/vector-icons';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -14,7 +15,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '../../design-system/components/Button';
 import { StarRating } from '../../design-system/components/StarRating';
 import { useThemeColors } from '../../design-system/tokens/colors';
-import { radius, spacing } from '../../design-system/tokens/spacing';
+import { useSafeBottomOffset } from '../../design-system/tokens/safeArea';
+import { cardShadow, radius, spacing } from '../../design-system/tokens/spacing';
 import { typography } from '../../design-system/tokens/typography';
 import { ExampleGenerator } from '../../domain/ports/ExampleGenerator';
 import { FolderRepository } from '../../domain/ports/FolderRepository';
@@ -30,6 +32,8 @@ export interface WordFormScreenProps {
   onClose: () => void;
 }
 
+type FocusField = 'word' | 'meaning' | 'exampleEn' | 'exampleKo' | null;
+
 export function WordFormScreen({
   wordRepository,
   folderRepository,
@@ -39,6 +43,9 @@ export function WordFormScreen({
   onClose,
 }: WordFormScreenProps) {
   const colors = useThemeColors();
+  const bottomOffset = useSafeBottomOffset(12);
+  const [focusedField, setFocusedField] = useState<FocusField>(null);
+
   const {
     isEditMode,
     word,
@@ -78,213 +85,264 @@ export function WordFormScreen({
     );
   }
 
+  const getInputStyle = (field: FocusField) => {
+    const active = focusedField === field;
+    return {
+      backgroundColor: active ? colors.surface : colors.surfaceMuted,
+      borderColor: active ? colors.primary : colors.border,
+      borderWidth: active ? 1.5 : 1,
+      color: colors.textPrimary,
+    };
+  };
+
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
-      <View style={styles.header}>
-        <Pressable onPress={onClose} hitSlop={12}>
-          <Text style={[typography.label, { color: colors.textSecondary }]}>취소</Text>
-        </Pressable>
-        <Text style={[typography.titleMedium, { color: colors.textPrimary }]}>
-          {isEditMode ? '단어 수정' : '새 단어 등록'}
-        </Text>
-        <View style={{ width: 32 }} />
-      </View>
+    <SafeAreaView
+      edges={['top']}
+      style={[styles.safeArea, { backgroundColor: colors.background }]}
+    >
+      <View style={styles.inner}>
+        {/* 헤더 */}
+        <View style={styles.header}>
+          <Pressable onPress={onClose} hitSlop={12} style={styles.cancelBtn}>
+            <Ionicons name="close" size={20} color={colors.textSecondary} />
+            <Text style={[typography.label, { color: colors.textSecondary }]}>취소</Text>
+          </Pressable>
+          <Text style={[typography.titleMedium, { color: colors.textPrimary }]}>
+            {isEditMode ? '단어 수정' : '새 단어 등록'}
+          </Text>
+          <View style={styles.headerSpacer} />
+        </View>
 
-      <KeyboardAvoidingView
-        style={styles.flexOne}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <ScrollView
-          contentContainerStyle={styles.formContent}
-          keyboardShouldPersistTaps="handled"
+        <KeyboardAvoidingView
+          style={styles.flexOne}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          {errorMessage ? (
-            <View style={[styles.errorBox, { backgroundColor: colors.dangerSoft }]}>
-              <Text style={[typography.body, { color: colors.danger }]}>{errorMessage}</Text>
-            </View>
-          ) : null}
-
-          {/* 영어 단어 + [미래 확장 슬롯: 자동 예문 생성] */}
-          <View style={styles.field}>
-            <Text style={[typography.label, { color: colors.textPrimary }]}>영어 단어 *</Text>
-            <View style={styles.wordRow}>
-              <TextInput
-                value={word}
-                onChangeText={setWord}
-                placeholder="예: relentless"
-                placeholderTextColor={colors.textTertiary}
-                autoCapitalize="none"
-                autoCorrect={false}
-                style={[
-                  styles.input,
-                  styles.flexOne,
-                  {
-                    backgroundColor: colors.surface,
-                    borderColor: colors.border,
-                    color: colors.textPrimary,
-                  },
-                ]}
-              />
-              {canGenerateExample ? (
-                <Button
-                  label="✨ 예문 생성"
-                  variant="secondary"
-                  loading={generatingExample}
-                  disabled={!word.trim()}
-                  onPress={handleGenerateExample}
-                />
-              ) : null}
-            </View>
-          </View>
-
-          {/* 한국어 뜻 */}
-          <View style={styles.field}>
-            <Text style={[typography.label, { color: colors.textPrimary }]}>한국어 뜻 *</Text>
-            <TextInput
-              value={meaning}
-              onChangeText={setMeaning}
-              placeholder="예: 1. [형용사] 수그러들지 않는, 끈질긴"
-              placeholderTextColor={colors.textTertiary}
-              multiline
-              numberOfLines={3}
-              textAlignVertical="top"
+          <ScrollView
+            contentContainerStyle={[
+              styles.formContent,
+              { paddingBottom: bottomOffset + 24 },
+            ]}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {/* 실시간 인덱스 카드 미니 프리뷰 */}
+            <View
               style={[
-                styles.input,
-                styles.multiline,
+                styles.previewCard,
+                cardShadow,
                 {
                   backgroundColor: colors.surface,
                   borderColor: colors.border,
-                  color: colors.textPrimary,
+                  shadowColor: colors.shadow,
                 },
               ]}
-            />
-          </View>
-
-          {/* 영어 예문 */}
-          <View style={styles.field}>
-            <Text style={[typography.label, { color: colors.textPrimary }]}>
-              영어 예문 (선택)
-            </Text>
-            <TextInput
-              value={exampleEn}
-              onChangeText={setExampleEn}
-              placeholder="예: Her relentless pursuit of perfection"
-              placeholderTextColor={colors.textTertiary}
-              multiline
-              numberOfLines={2}
-              textAlignVertical="top"
-              style={[
-                styles.input,
-                styles.multilineSmall,
-                {
-                  backgroundColor: colors.surface,
-                  borderColor: colors.border,
-                  color: colors.textPrimary,
-                },
-              ]}
-            />
-          </View>
-
-          {/* 예문 해석 */}
-          <View style={styles.field}>
-            <Text style={[typography.label, { color: colors.textPrimary }]}>
-              예문 해석 (선택)
-            </Text>
-            <TextInput
-              value={exampleKo}
-              onChangeText={setExampleKo}
-              placeholder="예: 수그러들 줄 모르는 그녀의 완벽 추구"
-              placeholderTextColor={colors.textTertiary}
-              multiline
-              numberOfLines={2}
-              textAlignVertical="top"
-              style={[
-                styles.input,
-                styles.multilineSmall,
-                {
-                  backgroundColor: colors.surface,
-                  borderColor: colors.border,
-                  color: colors.textPrimary,
-                },
-              ]}
-            />
-          </View>
-
-          {/* 소속 폴더 선택 (v1.3) */}
-          <View style={styles.field}>
-            <Text style={[typography.label, { color: colors.textPrimary }]}>소속 폴더</Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.folderPickerRow}
             >
-              <Pressable
-                onPress={() => setFolderId(null)}
+              <View style={styles.previewTop}>
+                <Text style={[typography.monoMeta, { color: colors.textTertiary, fontSize: 10 }]}>
+                  LIVE CARD PREVIEW
+                </Text>
+                <StarRating value={star} readonly size={13} />
+              </View>
+              <Text
+                numberOfLines={1}
                 style={[
-                  styles.folderChip,
+                  typography.titleMedium,
                   {
-                    backgroundColor: folderId === null ? colors.primary : colors.surface,
-                    borderColor: folderId === null ? colors.primary : colors.border,
+                    color: word.trim() ? colors.textPrimary : colors.textTertiary,
+                    marginTop: 4,
                   },
                 ]}
               >
-                <Text
+                {word.trim() || 'relentless'}
+              </Text>
+              <View style={[styles.previewDash, { borderColor: colors.border }]} />
+              <Text
+                numberOfLines={2}
+                style={[
+                  typography.body,
+                  {
+                    color: meaning.trim() ? colors.textSecondary : colors.textTertiary,
+                  },
+                ]}
+              >
+                {meaning.trim() || '한국어 뜻이 여기에 표시됩니다'}
+              </Text>
+            </View>
+
+            {errorMessage ? (
+              <View style={[styles.errorBox, { backgroundColor: colors.dangerSoft }]}>
+                <Text style={[typography.body, { color: colors.danger }]}>{errorMessage}</Text>
+              </View>
+            ) : null}
+
+            {/* 영어 단어 */}
+            <View style={styles.field}>
+              <Text style={[typography.monoMeta, { color: colors.textSecondary }]}>
+                WORD (REQUIRED) *
+              </Text>
+              <View style={styles.wordRow}>
+                <TextInput
+                  value={word}
+                  onChangeText={setWord}
+                  onFocus={() => setFocusedField('word')}
+                  onBlur={() => setFocusedField(null)}
+                  placeholder="예: relentless"
+                  placeholderTextColor={colors.textTertiary}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  style={[styles.input, styles.flexOne, getInputStyle('word')]}
+                />
+                {canGenerateExample ? (
+                  <Button
+                    label="예문 생성"
+                    variant="accent"
+                    loading={generatingExample}
+                    disabled={!word.trim()}
+                    onPress={handleGenerateExample}
+                  />
+                ) : null}
+              </View>
+            </View>
+
+            {/* 한국어 뜻 */}
+            <View style={styles.field}>
+              <Text style={[typography.monoMeta, { color: colors.textSecondary }]}>
+                MEANING (REQUIRED) *
+              </Text>
+              <TextInput
+                value={meaning}
+                onChangeText={setMeaning}
+                onFocus={() => setFocusedField('meaning')}
+                onBlur={() => setFocusedField(null)}
+                placeholder="예: 1. [형용사] 수그러들지 않는, 끈질긴"
+                placeholderTextColor={colors.textTertiary}
+                multiline
+                numberOfLines={3}
+                textAlignVertical="top"
+                style={[styles.input, styles.multiline, getInputStyle('meaning')]}
+              />
+            </View>
+
+            {/* 영어 예문 */}
+            <View style={styles.field}>
+              <Text style={[typography.monoMeta, { color: colors.textSecondary }]}>
+                EXAMPLE EN (OPTIONAL)
+              </Text>
+              <TextInput
+                value={exampleEn}
+                onChangeText={setExampleEn}
+                onFocus={() => setFocusedField('exampleEn')}
+                onBlur={() => setFocusedField(null)}
+                placeholder="예: Her relentless pursuit of perfection"
+                placeholderTextColor={colors.textTertiary}
+                multiline
+                numberOfLines={2}
+                textAlignVertical="top"
+                style={[styles.input, styles.multilineSmall, getInputStyle('exampleEn')]}
+              />
+            </View>
+
+            {/* 예문 해석 */}
+            <View style={styles.field}>
+              <Text style={[typography.monoMeta, { color: colors.textSecondary }]}>
+                EXAMPLE KO (OPTIONAL)
+              </Text>
+              <TextInput
+                value={exampleKo}
+                onChangeText={setExampleKo}
+                onFocus={() => setFocusedField('exampleKo')}
+                onBlur={() => setFocusedField(null)}
+                placeholder="예: 수그러들 줄 모르는 그녀의 완벽 추구"
+                placeholderTextColor={colors.textTertiary}
+                multiline
+                numberOfLines={2}
+                textAlignVertical="top"
+                style={[styles.input, styles.multilineSmall, getInputStyle('exampleKo')]}
+              />
+            </View>
+
+            {/* 소속 폴더 선택 */}
+            <View style={styles.field}>
+              <Text style={[typography.monoMeta, { color: colors.textSecondary }]}>DECK / FOLDER</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.folderPickerRow}
+              >
+                <Pressable
+                  onPress={() => setFolderId(null)}
                   style={[
-                    typography.caption,
-                    { color: folderId === null ? colors.primaryText : colors.textPrimary },
+                    styles.folderChip,
+                    {
+                      backgroundColor: folderId === null ? colors.primary : colors.surface,
+                      borderColor: folderId === null ? colors.primary : colors.border,
+                    },
                   ]}
                 >
-                  미분류
-                </Text>
-              </Pressable>
-              {folders.map((f) => {
-                const selected = folderId === f.id;
-                return (
-                  <Pressable
-                    key={f.id}
-                    onPress={() => setFolderId(f.id)}
+                  <Text
                     style={[
-                      styles.folderChip,
+                      typography.caption,
                       {
-                        backgroundColor: selected ? colors.primary : colors.surface,
-                        borderColor: selected ? colors.primary : colors.border,
+                        color: folderId === null ? colors.primaryText : colors.textPrimary,
+                        fontWeight: '700',
                       },
                     ]}
                   >
-                    <Text
+                    미분류
+                  </Text>
+                </Pressable>
+                {folders.map((f) => {
+                  const selected = folderId === f.id;
+                  return (
+                    <Pressable
+                      key={f.id}
+                      onPress={() => setFolderId(f.id)}
                       style={[
-                        typography.caption,
-                        { color: selected ? colors.primaryText : colors.textPrimary },
+                        styles.folderChip,
+                        {
+                          backgroundColor: selected ? colors.primary : colors.surface,
+                          borderColor: selected ? colors.primary : colors.border,
+                        },
                       ]}
                     >
-                      {f.name}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </View>
+                      <Text
+                        style={[
+                          typography.caption,
+                          {
+                            color: selected ? colors.primaryText : colors.textPrimary,
+                            fontWeight: '600',
+                          },
+                        ]}
+                      >
+                        {f.name}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
 
-          {/* 초기 별점 */}
-          <View
-            style={[
-              styles.starBox,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}
-          >
-            <Text style={[typography.label, { color: colors.textPrimary }]}>중요도 (별점)</Text>
-            <StarRating value={star} onChange={setStar} size={28} />
-          </View>
+            {/* 초기 별점 */}
+            <View
+              style={[
+                styles.starBox,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <Text style={[typography.label, { color: colors.textPrimary }]}>중요도 (별점)</Text>
+              <StarRating value={star} onChange={setStar} size={28} />
+            </View>
 
-          <Button
-            label={isEditMode ? '수정 완료' : '단어 저장'}
-            onPress={handleSubmit}
-            loading={saving}
-            fullWidth
-            style={{ marginTop: spacing.md }}
-          />
-        </ScrollView>
-      </KeyboardAvoidingView>
+            <Button
+              label={isEditMode ? '수정 완료' : '단어 저장하기'}
+              onPress={handleSubmit}
+              loading={saving}
+              fullWidth
+              style={{ marginTop: spacing.xs }}
+            />
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </View>
     </SafeAreaView>
   );
 }
@@ -292,6 +350,12 @@ export function WordFormScreen({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
+  },
+  inner: {
+    flex: 1,
+    width: '100%',
+    maxWidth: 560,
+    alignSelf: 'center',
   },
   flexOne: {
     flex: 1,
@@ -304,20 +368,44 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.xl,
+    paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
   },
+  cancelBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minWidth: 56,
+  },
+  headerSpacer: {
+    width: 56,
+  },
   formContent: {
-    padding: spacing.xl,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.xs,
     gap: spacing.lg,
-    paddingBottom: spacing.xxxl,
+  },
+  previewCard: {
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    padding: spacing.lg,
+  },
+  previewTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  previewDash: {
+    borderBottomWidth: 1,
+    borderStyle: 'dashed',
+    marginVertical: spacing.sm,
   },
   errorBox: {
     padding: spacing.md,
     borderRadius: radius.md,
   },
   field: {
-    gap: spacing.sm,
+    gap: spacing.xs + 2,
   },
   wordRow: {
     flexDirection: 'row',
@@ -325,17 +413,16 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   input: {
-    borderWidth: 1,
     borderRadius: radius.md,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.md,
     paddingVertical: spacing.md,
-    fontSize: 16,
+    fontSize: 15,
   },
   multiline: {
-    minHeight: 92,
+    minHeight: 88,
   },
   multilineSmall: {
-    minHeight: 72,
+    minHeight: 68,
   },
   folderPickerRow: {
     gap: spacing.sm,

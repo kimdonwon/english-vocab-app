@@ -21,5 +21,7 @@ description: >-
 
 ## 3. 작업 메모리 & 디자인 계획 (Work Logs & Plans)
 일자별 작업 기록은 `docs/memory/YYYY-MM-DD.md`에 저장한다.
-- 최신 기록: [docs/memory/2026-12-13.md](../../../docs/memory/2026-12-13.md)
-- 아이콘·UI 고도화 계획: [docs/ICON_AND_UI_PLAN.md](../../../docs/ICON_AND_UI_PLAN.md)
+- 최신 기록: [docs/memory/2026-12-15.md](../../../docs/memory/2026-12-15.md)
+- 이전 기록: [docs/memory/2026-12-13.md](../../../docs/memory/2026-12-13.md)
+- 아이콘·UI 고도화 계획 (v1.2): [docs/ICON_AND_UI_PLAN.md](../../../docs/ICON_AND_UI_PLAN.md)
+- **v2.0 UI/UX 전면 리디자인 마스터 플랜 (`VOCA // INDEX`):** [docs/UI_REDESIGN_V2.md](../../../docs/UI_REDESIGN_V2.md)

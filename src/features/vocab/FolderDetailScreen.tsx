@@ -16,7 +16,8 @@ import { Button } from '../../design-system/components/Button';
 import { EmptyState } from '../../design-system/components/EmptyState';
 import { StarRating } from '../../design-system/components/StarRating';
 import { useThemeColors } from '../../design-system/tokens/colors';
-import { radius, spacing } from '../../design-system/tokens/spacing';
+import { useSafeBottomOffset } from '../../design-system/tokens/safeArea';
+import { cardShadow, radius, spacing } from '../../design-system/tokens/spacing';
 import { typography } from '../../design-system/tokens/typography';
 import { StarLevel, StudyMode, StudyOrder, Word } from '../../domain/models/Word';
 import { TtsService } from '../../domain/ports/TtsService';
@@ -31,6 +32,7 @@ export interface FolderDetailScreenProps {
   onAddWordInFolder: () => void;
   onEditWord: (wordId: string) => void;
   onStartStudy: (mode: StudyMode, order: StudyOrder) => void;
+  onStartRush?: () => void;
 }
 
 const MODE_CYCLE: readonly StudyMode[] = ['NORMAL', 'MEANING_FIRST', 'CLOZE'];
@@ -49,13 +51,17 @@ export function FolderDetailScreen({
   onAddWordInFolder,
   onEditWord,
   onStartStudy,
+  onStartRush,
 }: FolderDetailScreenProps) {
   const colors = useThemeColors();
+  const bottomOffset = useSafeBottomOffset(6);
   const [query, setQuery] = useState('');
   const [words, setWords] = useState<Word[]>([]);
   const [loading, setLoading] = useState(true);
   const [studyMode, setStudyMode] = useState<StudyMode>('NORMAL');
   const [studyOrder, setStudyOrder] = useState<StudyOrder>('WEIGHTED_RANDOM');
+  const [blindPeek, setBlindPeek] = useState(false);
+  const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
 
   const loadWords = useCallback(async () => {
     setLoading(true);
@@ -72,6 +78,24 @@ export function FolderDetailScreen({
       void loadWords();
     }, [loadWords])
   );
+
+  const toggleBlindPeek = () => {
+    setBlindPeek((prev) => {
+      if (!prev) {
+        setRevealedIds(new Set());
+      }
+      return !prev;
+    });
+  };
+
+  const toggleRevealWord = useCallback((id: string) => {
+    setRevealedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
 
   const handleStarChange = useCallback(
     (item: Word, nextStar: StarLevel) => {
@@ -109,155 +133,191 @@ export function FolderDetailScreen({
   };
 
   const renderItem = useCallback(
-    ({ item }: { item: Word }) => (
-      <Pressable
-        onPress={() => onEditWord(item.id)}
-        style={[
-          styles.wordCard,
-          { backgroundColor: colors.surface, borderColor: colors.border },
-        ]}
-      >
-        <View style={styles.wordTop}>
-          <View style={styles.wordTitleWrap}>
-            <Text style={[typography.titleMedium, { color: colors.textPrimary }]}>
-              {item.word}
-            </Text>
+    ({ item }: { item: Word }) => {
+      const isHidden = blindPeek && !revealedIds.has(item.id);
+      return (
+        <Pressable
+          onPress={() => (blindPeek ? toggleRevealWord(item.id) : onEditWord(item.id))}
+          style={({ pressed }) => [
+            styles.wordCard,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              opacity: pressed ? 0.8 : 1,
+            },
+          ]}
+        >
+          <View style={styles.wordTop}>
+            <View style={styles.wordTitleWrap}>
+              <Text
+                numberOfLines={1}
+                style={[typography.titleSmall, { color: colors.textPrimary, flexShrink: 1 }]}
+              >
+                {item.word}
+              </Text>
+              <Pressable
+                onPress={(e) => {
+                  e.stopPropagation();
+                  ttsService.speak(item.word);
+                }}
+                hitSlop={8}
+                style={[styles.ttsMini, { backgroundColor: colors.accentSoft }]}
+              >
+                <Ionicons name="volume-high-outline" size={14} color={colors.accent} />
+              </Pressable>
+            </View>
+            <StarRating
+              value={item.star}
+              onChange={(next) => handleStarChange(item, next)}
+              size={16}
+            />
+          </View>
+
+          {isHidden ? (
             <Pressable
               onPress={(e) => {
                 e.stopPropagation();
-                ttsService.speak(item.word);
+                toggleRevealWord(item.id);
               }}
-              hitSlop={8}
+              style={[styles.maskedPill, { backgroundColor: colors.surfaceMuted }]}
             >
-              <Ionicons name="volume-high-outline" size={18} color={colors.primary} />
+              <Ionicons name="eye-outline" size={14} color={colors.textTertiary} />
+              <Text style={[typography.caption, { color: colors.textTertiary }]}>
+                탭하여 뜻 확인
+              </Text>
             </Pressable>
+          ) : (
+            <Text style={[typography.body, { color: colors.textSecondary, marginTop: spacing.xs }]}>
+              {item.meaning}
+            </Text>
+          )}
+
+          <View style={styles.wordBottom}>
+            <Text style={[typography.monoMeta, { color: colors.textTertiary, fontSize: 10 }]}>
+              REV {item.reviewCount}
+            </Text>
+            <View style={styles.rowRightActions}>
+              {blindPeek ? (
+                <Pressable
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    onEditWord(item.id);
+                  }}
+                  hitSlop={8}
+                >
+                  <Text style={[typography.caption, { color: colors.textSecondary }]}>수정</Text>
+                </Pressable>
+              ) : null}
+              <Pressable
+                onPress={(e) => {
+                  e.stopPropagation();
+                  handleDeleteWord(item);
+                }}
+                hitSlop={8}
+                style={styles.deleteBtn}
+              >
+                <Ionicons name="trash-outline" size={13} color={colors.danger} />
+                <Text style={[typography.caption, { color: colors.danger }]}>삭제</Text>
+              </Pressable>
+            </View>
           </View>
-          <StarRating
-            value={item.star}
-            onChange={(next) => handleStarChange(item, next)}
-            size={18}
-          />
-        </View>
-
-        <Text
-          style={[typography.body, { color: colors.textSecondary, marginTop: spacing.xs }]}
-        >
-          {item.meaning}
-        </Text>
-
-        <View style={styles.wordBottom}>
-          <Text style={[typography.caption, { color: colors.textTertiary }]}>
-            복습 {item.reviewCount}회
-          </Text>
-          <Pressable
-            onPress={(e) => {
-              e.stopPropagation();
-              handleDeleteWord(item);
-            }}
-            hitSlop={8}
-            style={styles.deleteBtn}
-          >
-            <Ionicons name="trash-outline" size={14} color={colors.danger} />
-            <Text style={[typography.caption, { color: colors.danger }]}>삭제</Text>
-          </Pressable>
-        </View>
-      </Pressable>
-    ),
-    [colors, handleDeleteWord, handleStarChange, onEditWord, ttsService]
+        </Pressable>
+      );
+    },
+    [
+      blindPeek,
+      colors,
+      handleDeleteWord,
+      handleStarChange,
+      onEditWord,
+      revealedIds,
+      toggleRevealWord,
+      ttsService,
+    ]
   );
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
+    <SafeAreaView
+      edges={['top']}
+      style={[styles.safeArea, { backgroundColor: colors.background }]}
+    >
       <View style={styles.inner}>
         {/* 상단 헤더 */}
         <View style={styles.header}>
           <Pressable onPress={onBack} hitSlop={12} style={styles.headerAction}>
-            <Ionicons name="chevron-back" size={20} color={colors.textSecondary} />
-            <Text style={[typography.label, { color: colors.textSecondary }]}>폴더</Text>
+            <Ionicons name="chevron-back" size={20} color={colors.textPrimary} />
+            <Text style={[typography.label, { color: colors.textPrimary }]}>덱</Text>
           </Pressable>
-          <Text numberOfLines={1} style={[typography.titleMedium, { color: colors.textPrimary }]}>
-            {folderName} ({words.length})
-          </Text>
-          <Pressable onPress={onAddWordInFolder} hitSlop={12} style={styles.headerAction}>
-            <Ionicons name="add" size={20} color={colors.primary} />
-            <Text style={[typography.label, { color: colors.primary }]}>추가</Text>
-          </Pressable>
-        </View>
 
-        {/* 폴더별 학습 시작 + 옵션 바 */}
-        <View style={styles.studyBar}>
-          <View style={styles.optionPills}>
-            <Pressable
-              onPress={cycleMode}
-              style={[
-                styles.miniPill,
-                { backgroundColor: colors.surface, borderColor: colors.border },
-              ]}
-            >
-              <Ionicons name="layers-outline" size={14} color={colors.primary} />
-              <Text style={[typography.caption, { color: colors.textPrimary }]}>
-                {MODE_LABELS[studyMode]}
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() =>
-                setStudyOrder(
-                  studyOrder === 'WEIGHTED_RANDOM' ? 'LATEST' : 'WEIGHTED_RANDOM'
-                )
-              }
-              style={[
-                styles.miniPill,
-                { backgroundColor: colors.surface, borderColor: colors.border },
-              ]}
-            >
-              <Ionicons
-                name={studyOrder === 'LATEST' ? 'time-outline' : 'shuffle'}
-                size={14}
-                color={colors.primary}
-              />
-              <Text style={[typography.caption, { color: colors.textPrimary }]}>
-                {studyOrder === 'LATEST' ? '최신순' : '랜덤'}
-              </Text>
-            </Pressable>
+          <View style={styles.headerCenter}>
+            <Text numberOfLines={1} style={[typography.titleMedium, { color: colors.textPrimary }]}>
+              {folderName}
+            </Text>
+            <Text style={[typography.monoMeta, { color: colors.textTertiary, fontSize: 10 }]}>
+              {words.length.toLocaleString()} WORDS
+            </Text>
           </View>
 
-          <Button
-            label="이 폴더 학습하기"
-            rightText={`${words.length}개`}
-            leftIcon={<Ionicons name="play" size={16} color={colors.primaryText} />}
-            onPress={() => onStartStudy(studyMode, studyOrder)}
-            disabled={words.length === 0}
-            fullWidth
-          />
+          <Pressable onPress={onAddWordInFolder} hitSlop={10} style={styles.headerRightBtn}>
+            <Ionicons name="add" size={22} color={colors.textPrimary} />
+          </Pressable>
         </View>
 
-        {/* 폴더 내 검색 */}
-        <View style={styles.searchWrap}>
+        {/* 검색 + Blind Peek 토글 바 */}
+        <View style={styles.controlRow}>
           <View
             style={[
               styles.searchBox,
               { backgroundColor: colors.surface, borderColor: colors.border },
             ]}
           >
-            <Ionicons name="search" size={17} color={colors.textTertiary} />
+            <Ionicons name="search" size={16} color={colors.textTertiary} />
             <TextInput
               value={query}
               onChangeText={setQuery}
-              placeholder="이 폴더에서 단어 또는 뜻 검색..."
+              placeholder="이 덱에서 검색..."
               placeholderTextColor={colors.textTertiary}
               clearButtonMode="while-editing"
               style={[styles.searchInput, { color: colors.textPrimary }]}
             />
           </View>
+
+          <Pressable
+            onPress={toggleBlindPeek}
+            style={({ pressed }) => [
+              styles.peekToggle,
+              {
+                backgroundColor: blindPeek ? colors.primary : colors.surface,
+                borderColor: blindPeek ? colors.primary : colors.border,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            <Ionicons
+              name={blindPeek ? 'eye-off-outline' : 'eye-outline'}
+              size={15}
+              color={blindPeek ? colors.primaryText : colors.textPrimary}
+            />
+            <Text
+              style={[
+                typography.caption,
+                {
+                  color: blindPeek ? colors.primaryText : colors.textPrimary,
+                  fontWeight: '700',
+                },
+              ]}
+            >
+              뜻 가리기
+            </Text>
+          </Pressable>
         </View>
 
-        {/* 단어·뜻 리스트 */}
+        {/* 단어 목록 */}
         {!loading && words.length === 0 ? (
           <EmptyState
-            title="폴더에 단어가 없습니다"
-            description="우측 상단 + 추가 버튼으로 이 폴더에 새 단어를 등록해 보세요."
-            actionLabel="+ 단어 추가"
+            title="이 폴더에 단어가 없습니다"
+            description="우측 상단 + 버튼으로 단어를 추가해 보세요."
+            actionLabel="단어 추가하기"
             onAction={onAddWordInFolder}
           />
         ) : (
@@ -267,11 +327,70 @@ export function FolderDetailScreen({
             keyExtractor={(item) => item.id}
             renderItem={renderItem}
             contentContainerStyle={styles.listContent}
-            initialNumToRender={15}
-            maxToRenderPerBatch={20}
-            windowSize={7}
+            showsVerticalScrollIndicator={false}
           />
         )}
+
+        {/* 하단 고정 학습 바 (useSafeBottomOffset 적용) */}
+        <View
+          style={[
+            styles.bottomBar,
+            cardShadow,
+            {
+              backgroundColor: colors.surface,
+              borderTopColor: colors.border,
+              paddingBottom: bottomOffset,
+            },
+          ]}
+        >
+          <View style={styles.modeChipRow}>
+            <Pressable
+              onPress={cycleMode}
+              style={[styles.miniChip, { backgroundColor: colors.surfaceMuted }]}
+            >
+              <Text style={[typography.caption, { color: colors.textPrimary, fontWeight: '600' }]}>
+                {MODE_LABELS[studyMode]} ↻
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() =>
+                setStudyOrder(studyOrder === 'WEIGHTED_RANDOM' ? 'LATEST' : 'WEIGHTED_RANDOM')
+              }
+              style={[styles.miniChip, { backgroundColor: colors.surfaceMuted }]}
+            >
+              <Text style={[typography.caption, { color: colors.textPrimary, fontWeight: '600' }]}>
+                {studyOrder === 'LATEST' ? '최신순' : '망각곡선'} ↻
+              </Text>
+            </Pressable>
+          </View>
+
+          <View style={styles.ctaRow}>
+            <Button
+              label="이 덱 학습하기"
+              leftIcon={<Ionicons name="play" size={16} color={colors.primaryText} />}
+              onPress={() => onStartStudy(studyMode, studyOrder)}
+              disabled={words.length === 0}
+              style={styles.flexOne}
+            />
+            {onStartRush ? (
+              <Pressable
+                onPress={onStartRush}
+                disabled={words.length < 2}
+                style={({ pressed }) => [
+                  styles.rushMiniBtn,
+                  {
+                    backgroundColor: colors.dangerSoft,
+                    borderColor: colors.danger,
+                    opacity: words.length < 2 ? 0.4 : pressed ? 0.78 : 1,
+                  },
+                ]}
+              >
+                <Ionicons name="flash" size={16} color={colors.danger} />
+                <Text style={[typography.monoMeta, { color: colors.danger }]}>RUSH</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
       </View>
     </SafeAreaView>
   );
@@ -283,8 +402,8 @@ const styles = StyleSheet.create({
   },
   inner: {
     flex: 1,
-    maxWidth: 640,
     width: '100%',
+    maxWidth: 560,
     alignSelf: 'center',
   },
   flexOne: {
@@ -294,59 +413,63 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.xl,
+    paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
+    gap: spacing.sm,
   },
   headerAction: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 2,
+    minWidth: 48,
   },
-  studyBar: {
-    paddingHorizontal: spacing.xl,
-    gap: spacing.sm,
-    marginBottom: spacing.md,
+  headerCenter: {
+    flex: 1,
+    alignItems: 'center',
   },
-  optionPills: {
+  headerRightBtn: {
+    minWidth: 48,
+    alignItems: 'flex-end',
+  },
+  controlRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    marginBottom: spacing.sm,
   },
-  miniPill: {
+  searchBox: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.md,
-    borderWidth: 1,
-  },
-  searchWrap: {
-    paddingHorizontal: spacing.xl,
-    marginBottom: spacing.md,
-  },
-  searchBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: spacing.sm,
-    borderWidth: 1,
-    borderRadius: radius.md,
     paddingHorizontal: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    height: 42,
   },
   searchInput: {
     flex: 1,
-    paddingVertical: spacing.sm,
-    fontSize: 15,
+    fontSize: 14,
+  },
+  peekToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: spacing.md,
+    height: 42,
+    borderRadius: radius.md,
+    borderWidth: 1,
   },
   listContent: {
-    paddingHorizontal: spacing.xl,
-    paddingBottom: spacing.xxxl,
-    gap: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.xl,
+    gap: spacing.sm,
   },
   wordCard: {
-    borderRadius: radius.lg,
+    padding: spacing.md,
+    borderRadius: radius.md,
     borderWidth: 1,
-    padding: spacing.lg,
   },
   wordTop: {
     flexDirection: 'row',
@@ -355,20 +478,71 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   wordTitleWrap: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    flex: 1,
+  },
+  ttsMini: {
+    width: 26,
+    height: 26,
+    borderRadius: radius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  maskedPill: {
+    marginTop: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   wordBottom: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: spacing.md,
+    marginTop: spacing.sm,
+  },
+  rowRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
   },
   deleteBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 3,
+  },
+  bottomBar: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    borderTopWidth: 1,
+    gap: spacing.sm,
+  },
+  modeChipRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  miniChip: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderRadius: radius.full,
+  },
+  ctaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  rushMiniBtn: {
+    height: 50,
+    paddingHorizontal: spacing.lg,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
   },
 });

@@ -1,4 +1,3 @@
-import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, {
@@ -9,7 +8,9 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useThemeColors } from '../tokens/colors';
 import { cardShadow, radius, spacing } from '../tokens/spacing';
-import { typography } from '../tokens/typography';
+import { getDynamicWordFontSize, typography } from '../tokens/typography';
+import { AudioPulseButton } from './AudioPulseButton';
+import { MemorySignalBars } from './MemorySignalBars';
 
 export interface FlashcardViewProps {
   wordText: string;
@@ -23,7 +24,46 @@ export interface FlashcardViewProps {
   onSpeakWord?: () => void;
   onSpeakExample?: () => void;
   badgeText?: string;
+  cardNumber?: number;
+  reviewCount?: number;
+  lapseCount?: number;
   interactive?: boolean;
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function renderHighlightedExample(
+  sentence: string,
+  targetWord: string,
+  highlightColor: string
+): React.ReactNode {
+  const cleaned = targetWord.trim();
+  if (!cleaned || cleaned.length < 2) {
+    return sentence;
+  }
+  const regex = new RegExp(`(${escapeRegExp(cleaned)}[a-zA-Z]*)`, 'gi');
+  const parts = sentence.split(regex);
+  if (parts.length <= 1) {
+    return sentence;
+  }
+  return parts.map((part, idx) =>
+    idx % 2 === 1 ? (
+      <Text
+        key={idx}
+        style={{
+          color: highlightColor,
+          fontWeight: '700',
+          textDecorationLine: 'underline',
+        }}
+      >
+        {part}
+      </Text>
+    ) : (
+      <React.Fragment key={idx}>{part}</React.Fragment>
+    )
+  );
 }
 
 export function FlashcardView({
@@ -38,6 +78,9 @@ export function FlashcardView({
   onSpeakWord,
   onSpeakExample,
   badgeText,
+  cardNumber,
+  reviewCount = 0,
+  lapseCount = 0,
   interactive = true,
 }: FlashcardViewProps) {
   const colors = useThemeColors();
@@ -45,25 +88,31 @@ export function FlashcardView({
 
   useEffect(() => {
     revealProgress.value = isFlipped
-      ? withSpring(1, { damping: 18, stiffness: 220 })
-      : withTiming(0, { duration: 150 });
+      ? withSpring(1, { damping: 20, stiffness: 250 })
+      : withTiming(0, { duration: 140 });
   }, [isFlipped, revealProgress]);
 
   const answerStyle = useAnimatedStyle(() => ({
     opacity: revealProgress.value,
     transform: [
-      { translateY: (1 - revealProgress.value) * 16 },
-      { scale: 0.97 + revealProgress.value * 0.03 },
+      { translateY: (1 - revealProgress.value) * 14 },
+      { scale: 0.98 + revealProgress.value * 0.02 },
     ],
   }));
 
   const hasExample = exampleEn.trim().length > 0;
   const isClozeActive = Boolean(clozeSentence && clozeSentence.trim().length > 0);
   const modeLabel = isClozeActive
-    ? '예문 빈칸 (Cloze)'
+    ? 'CLOZE'
     : isMeaningFirst
-    ? '뜻 먼저 보기 (한 → 영)'
+    ? '한 → 영'
     : '영 → 한';
+
+  const numberLabel = cardNumber
+    ? `NO.${String(cardNumber).padStart(3, '0')}`
+    : badgeText ?? 'CARD';
+
+  const dynamicWordFont = getDynamicWordFontSize(wordText);
 
   return (
     <Pressable
@@ -79,16 +128,19 @@ export function FlashcardView({
         },
       ]}
     >
-      {/* 상단 배지 */}
-      <View style={styles.topRow}>
-        <View style={[styles.badge, { backgroundColor: colors.surfaceMuted }]}>
-          <Text style={[typography.caption, { color: colors.textSecondary }]}>
-            {modeLabel}
+      {/* 상단 색인 카드 메타 헤더 */}
+      <View style={[styles.topRow, { borderBottomColor: colors.border }]}>
+        <View style={styles.topLeft}>
+          <Text style={[typography.monoMeta, { color: colors.textTertiary }]}>
+            {numberLabel}
           </Text>
+          <View style={[styles.modeBadge, { backgroundColor: colors.surfaceMuted }]}>
+            <Text style={[typography.monoMeta, { color: colors.textSecondary, fontSize: 10 }]}>
+              {modeLabel}
+            </Text>
+          </View>
         </View>
-        {badgeText ? (
-          <Text style={[typography.caption, { color: colors.textTertiary }]}>{badgeText}</Text>
-        ) : null}
+        <MemorySignalBars reviewCount={reviewCount} lapseCount={lapseCount} />
       </View>
 
       {/* 앞면 영역 */}
@@ -96,7 +148,7 @@ export function FlashcardView({
         {isClozeActive ? (
           <Text
             style={[
-              isFlipped ? typography.bodyLarge : typography.titleLarge,
+              isFlipped ? typography.bodyLarge : typography.titleMedium,
               styles.centeredText,
               { color: colors.textPrimary },
             ]}
@@ -106,7 +158,7 @@ export function FlashcardView({
         ) : isMeaningFirst ? (
           <Text
             style={[
-              isFlipped ? typography.titleMedium : typography.titleLarge,
+              isFlipped ? typography.titleSmall : typography.titleLarge,
               styles.centeredText,
               { color: colors.textPrimary },
             ]}
@@ -116,41 +168,34 @@ export function FlashcardView({
         ) : (
           <>
             <Text
+              adjustsFontSizeToFit
+              minimumFontScale={0.65}
+              numberOfLines={3}
               style={[
-                isFlipped ? typography.titleLarge : styles.heroWord,
+                styles.heroWord,
                 styles.centeredText,
+                isFlipped
+                  ? {
+                      fontSize: Math.min(dynamicWordFont.fontSize, 26),
+                      lineHeight: Math.min(dynamicWordFont.lineHeight, 32),
+                    }
+                  : dynamicWordFont,
                 { color: colors.textPrimary },
               ]}
             >
               {wordText}
             </Text>
             {onSpeakWord ? (
-              <Pressable
-                onPress={(e) => {
-                  e.stopPropagation();
-                  onSpeakWord();
-                }}
-                hitSlop={8}
-                style={({ pressed }) => [
-                  styles.audioPill,
-                  {
-                    backgroundColor: colors.primarySoft,
-                    opacity: pressed ? 0.7 : 1,
-                  },
-                ]}
-              >
-                <Ionicons name="volume-high-outline" size={18} color={colors.primary} />
-                <Text style={[typography.label, { color: colors.primary }]}>발음 듣기</Text>
-              </Pressable>
+              <AudioPulseButton label="발음 듣기" onPress={onSpeakWord} />
             ) : null}
           </>
         )}
       </View>
 
-      {/* 뒷면 (정답 및 예문 영역) */}
+      {/* 뒷면 (점선 절취선 아래 정답 & 예문 전개) */}
       {isFlipped ? (
         <Animated.View style={[styles.backContainer, answerStyle]}>
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
+          <View style={[styles.perforatedDivider, { borderColor: colors.border }]} />
           <ScrollView
             style={styles.backScroll}
             contentContainerStyle={styles.backScrollContent}
@@ -159,37 +204,27 @@ export function FlashcardView({
             {isMeaningFirst || isClozeActive ? (
               <View style={styles.reverseWordBlock}>
                 <Text
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.65}
                   style={[
-                    typography.display,
+                    styles.heroWord,
                     styles.centeredText,
-                    { color: colors.primary },
+                    {
+                      fontSize: Math.min(dynamicWordFont.fontSize, 32),
+                      lineHeight: Math.min(dynamicWordFont.lineHeight, 38),
+                      color: colors.textPrimary,
+                    },
                   ]}
                 >
                   {wordText}
                 </Text>
                 {onSpeakWord ? (
-                  <Pressable
-                    onPress={(e) => {
-                      e.stopPropagation();
-                      onSpeakWord();
-                    }}
-                    hitSlop={8}
-                    style={({ pressed }) => [
-                      styles.audioPill,
-                      {
-                        backgroundColor: colors.primarySoft,
-                        opacity: pressed ? 0.7 : 1,
-                      },
-                    ]}
-                  >
-                    <Ionicons name="volume-high-outline" size={18} color={colors.primary} />
-                    <Text style={[typography.label, { color: colors.primary }]}>발음 듣기</Text>
-                  </Pressable>
+                  <AudioPulseButton label="발음 듣기" onPress={onSpeakWord} />
                 ) : null}
                 {isClozeActive ? (
-                  <View style={[styles.meaningBlock, { width: '100%', marginTop: spacing.sm }]}>
-                    <Text style={[typography.caption, { color: colors.textTertiary, marginBottom: 4 }]}>
-                      한국어 뜻
+                  <View style={[styles.meaningBlock, { width: '100%', marginTop: spacing.xs }]}>
+                    <Text style={[typography.monoMeta, { color: colors.textTertiary }]}>
+                      MEANING
                     </Text>
                     <Text style={[typography.titleMedium, { color: colors.textPrimary }]}>
                       {meaningText}
@@ -199,9 +234,7 @@ export function FlashcardView({
               </View>
             ) : (
               <View style={styles.meaningBlock}>
-                <Text style={[typography.caption, { color: colors.textTertiary, marginBottom: 4 }]}>
-                  한국어 뜻
-                </Text>
+                <Text style={[typography.monoMeta, { color: colors.textTertiary }]}>MEANING</Text>
                 <Text style={[typography.titleMedium, { color: colors.textPrimary }]}>
                   {meaningText}
                 </Text>
@@ -209,30 +242,20 @@ export function FlashcardView({
             )}
 
             {hasExample ? (
-              <View style={[styles.exampleBox, { backgroundColor: colors.surfaceMuted }]}>
+              <View
+                style={[
+                  styles.exampleBox,
+                  { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                ]}
+              >
                 <View style={styles.exampleHeader}>
-                  <Text style={[typography.caption, { color: colors.textTertiary }]}>예문</Text>
+                  <Text style={[typography.monoMeta, { color: colors.textTertiary }]}>CONTEXT</Text>
                   {onSpeakExample ? (
-                    <Pressable
-                      onPress={(e) => {
-                        e.stopPropagation();
-                        onSpeakExample();
-                      }}
-                      hitSlop={8}
-                      style={({ pressed }) => [
-                        styles.inlineAudioBtn,
-                        { opacity: pressed ? 0.65 : 1 },
-                      ]}
-                    >
-                      <Ionicons name="volume-high-outline" size={15} color={colors.primary} />
-                      <Text style={[typography.caption, { color: colors.primary }]}>
-                        예문 듣기
-                      </Text>
-                    </Pressable>
+                    <AudioPulseButton label="예문" compact onPress={onSpeakExample} />
                   ) : null}
                 </View>
                 <Text style={[typography.bodyLarge, { color: colors.textPrimary }]}>
-                  {exampleEn}
+                  {renderHighlightedExample(exampleEn, wordText, colors.accent)}
                 </Text>
                 {exampleKo.trim().length > 0 ? (
                   <Text
@@ -250,8 +273,8 @@ export function FlashcardView({
         </Animated.View>
       ) : (
         <View style={styles.hintFooter}>
-          <Text style={[typography.caption, { color: colors.textTertiary }]}>
-            탭하여 정답 확인 · 좌우 스와이프
+          <Text style={[typography.monoMeta, { color: colors.textTertiary, fontSize: 10 }]}>
+            TAP TO REVEAL · SWIPE LEFT / RIGHT
           </Text>
         </View>
       )}
@@ -265,24 +288,33 @@ const styles = StyleSheet.create({
     width: '100%',
     borderRadius: radius.xl,
     borderWidth: 1,
-    padding: spacing.xxl,
+    paddingHorizontal: spacing.xl,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.xl,
     justifyContent: 'space-between',
   },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingBottom: spacing.md,
+    borderBottomWidth: 1,
   },
-  badge: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    borderRadius: radius.full,
+  topLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  modeBadge: {
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+    borderRadius: radius.sm,
   },
   frontSection: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: spacing.xl,
+    paddingVertical: spacing.lg,
     gap: spacing.lg,
   },
   frontSectionCompact: {
@@ -294,32 +326,18 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   heroWord: {
-    fontSize: 38,
-    fontWeight: '700',
-    lineHeight: 46,
-    letterSpacing: -0.6,
-  },
-  audioPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.full,
-  },
-  inlineAudioBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
+    fontWeight: '800',
+    letterSpacing: -0.8,
   },
   backContainer: {
     flex: 1,
-    marginTop: spacing.sm,
+    marginTop: spacing.xs,
   },
-  divider: {
-    height: 1,
+  perforatedDivider: {
+    borderBottomWidth: 1,
+    borderStyle: 'dashed',
     width: '100%',
-    marginBottom: spacing.lg,
+    marginBottom: spacing.md,
   },
   backScroll: {
     flex: 1,
@@ -333,21 +351,22 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   meaningBlock: {
-    gap: spacing.xs,
+    gap: 6,
   },
   exampleBox: {
     padding: spacing.lg,
     borderRadius: radius.md,
+    borderWidth: 1,
     gap: spacing.xs,
   },
   exampleHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: spacing.xs,
+    marginBottom: 2,
   },
   hintFooter: {
     alignItems: 'center',
-    paddingTop: spacing.md,
+    paddingTop: spacing.sm,
   },
 });

@@ -5,4 +5,6 @@ export interface SettingsService {
   setAutoTts(enabled: boolean): void;
   getDailyGoal(): DailyGoalOption;
   setDailyGoal(goal: DailyGoalOption): void;
+  getBestRushScore(): number;
+  setBestRushScore(score: number): void;
 }

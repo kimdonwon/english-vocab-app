@@ -24,8 +24,12 @@ export class SqliteFolderRepository implements FolderRepository {
   constructor(private readonly db: SQLite.SQLiteDatabase) {}
 
   async getAllWithCounts(): Promise<{ folders: FolderWithCount[]; unassignedCount: number }> {
-    const rows = await this.db.getAllAsync<FolderDbRow & { word_count: number }>(`
-      SELECT f.id, f.name, f.created_at, f.updated_at, COUNT(w.id) as word_count
+    const rows = await this.db.getAllAsync<
+      FolderDbRow & { word_count: number; reviewed_count: number }
+    >(`
+      SELECT f.id, f.name, f.created_at, f.updated_at,
+             COUNT(w.id) as word_count,
+             SUM(CASE WHEN w.review_count > 0 THEN 1 ELSE 0 END) as reviewed_count
       FROM folders f
       LEFT JOIN words w ON w.folder_id = f.id
       GROUP BY f.id
@@ -39,6 +43,7 @@ export class SqliteFolderRepository implements FolderRepository {
       folders: rows.map((r) => ({
         ...mapRowToFolder(r),
         wordCount: r.word_count ?? 0,
+        reviewedCount: r.reviewed_count ?? 0,
       })),
       unassignedCount: unassignedRow?.count ?? 0,
     };
