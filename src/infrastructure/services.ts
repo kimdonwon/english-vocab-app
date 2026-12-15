@@ -1,6 +1,7 @@
 import { ArticleGenerator } from '../domain/ports/ArticleGenerator';
 import { ArticleRepository } from '../domain/ports/ArticleRepository';
 import { BackupService } from '../domain/ports/BackupService';
+import { DictionaryService } from '../domain/ports/DictionaryService';
 import { ExampleGenerator } from '../domain/ports/ExampleGenerator';
 import { FolderRepository } from '../domain/ports/FolderRepository';
 import { SettingsService } from '../domain/ports/SettingsService';
@@ -12,6 +13,7 @@ export interface AppServices {
   folderRepository: FolderRepository;
   articleRepository: ArticleRepository;
   articleGenerator: ArticleGenerator;
+  dictionaryService: DictionaryService;
   ttsService: TtsService;
   settingsService: SettingsService;
   exampleGenerator: ExampleGenerator;

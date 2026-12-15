@@ -5,6 +5,7 @@ import { WebBackupService } from './backup/WebBackupService';
 import { WebFolderRepository } from './database/WebFolderRepository';
 import { WebSettingsService } from './database/WebSettingsService';
 import { WebWordRepository } from './database/WebWordRepository';
+import { CompositeDictionaryService } from './dictionary/CompositeDictionaryService';
 import { WebTtsService } from './speech/WebTtsService';
 import type { AppServices } from './services';
 
@@ -34,6 +35,7 @@ export async function createAppServices(): Promise<AppServices> {
     folderRepository,
     articleRepository,
     articleGenerator: new ManualArticleGeneratorStub(),
+    dictionaryService: new CompositeDictionaryService(),
     ttsService: new WebTtsService(),
     settingsService,
     exampleGenerator: new ManualExampleStub(),

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Article,
   GlossaryEntry,
@@ -6,6 +6,7 @@ import {
 } from '../../domain/models/Article';
 import { Folder, StarLevel, Word } from '../../domain/models/Word';
 import { ArticleRepository } from '../../domain/ports/ArticleRepository';
+import { DictionaryService } from '../../domain/ports/DictionaryService';
 import { FolderRepository } from '../../domain/ports/FolderRepository';
 import { TtsService } from '../../domain/ports/TtsService';
 import { WordRepository } from '../../domain/ports/WordRepository';
@@ -16,7 +17,6 @@ import {
   suggestLemma,
   tokenizeParagraph,
 } from '../../domain/services/WordMatcher';
-import { lookupFreeDictionary } from '../../infrastructure/dictionary/FreeDictionaryLookup';
 
 export interface LookupTargetState {
   surfaceText: string;
@@ -52,6 +52,7 @@ export function useArticleReader(
   articleRepository: ArticleRepository,
   wordRepository: WordRepository,
   folderRepository: FolderRepository,
+  dictionaryService: DictionaryService,
   ttsService: TtsService
 ) {
   const [words, setWords] = useState<Word[]>([]);
@@ -60,6 +61,7 @@ export function useArticleReader(
   const [showTranslations, setShowTranslations] = useState(false);
   const [lookupTarget, setLookupTarget] = useState<LookupTargetState | null>(null);
   const [savingWord, setSavingWord] = useState(false);
+  const lookupReqIdRef = useRef(0);
 
   const allArticles = useMemo(() => articleRepository.getAll(), [articleRepository]);
   const article: Article | null = useMemo(
@@ -128,6 +130,9 @@ export function useArticleReader(
     (token: ParagraphToken) => {
       if (!article || !token.isWord) return;
 
+      lookupReqIdRef.current += 1;
+      const myReqId = lookupReqIdRef.current;
+
       const dup = findDuplicateWord(token.text, wordIndex);
       if (dup) {
         setLookupTarget({
@@ -160,23 +165,28 @@ export function useArticleReader(
       });
 
       if (!glossaryHit) {
-        void lookupFreeDictionary(lemma).then((res) => {
-          setLookupTarget((prev) => {
-            if (!prev || prev.surfaceText !== token.text) return prev;
-            return {
-              ...prev,
-              phonetic: res?.phonetic,
-              englishFallbackDefs: res?.englishDefinitions ?? [],
-              lookingUpDict: false,
-            };
+        void dictionaryService
+          .lookup(lemma, { contextSentence: token.sentenceEn })
+          .then((res) => {
+            if (lookupReqIdRef.current !== myReqId) return;
+            setLookupTarget((prev) => {
+              if (!prev) return prev;
+              return {
+                ...prev,
+                phonetic: res?.phonetic,
+                suggestedMeaning: res?.formattedMeaning || prev.suggestedMeaning,
+                englishFallbackDefs: res?.englishDefinitions ?? [],
+                lookingUpDict: false,
+              };
+            });
           });
-        });
       }
     },
-    [article, wordIndex]
+    [article, dictionaryService, wordIndex]
   );
 
   const closeLookup = useCallback(() => {
+    lookupReqIdRef.current += 1;
     setLookupTarget(null);
   }, []);
 

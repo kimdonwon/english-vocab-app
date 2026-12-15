@@ -10,6 +10,7 @@ export default function ArticleReaderRoute() {
     articleRepository,
     wordRepository,
     folderRepository,
+    dictionaryService,
     ttsService,
   } = useAppServices();
 
@@ -21,6 +22,7 @@ export default function ArticleReaderRoute() {
       articleRepository={articleRepository}
       wordRepository={wordRepository}
       folderRepository={folderRepository}
+      dictionaryService={dictionaryService}
       ttsService={ttsService}
       onBack={() => router.back()}
       onOpenArticle={(nextId) =>

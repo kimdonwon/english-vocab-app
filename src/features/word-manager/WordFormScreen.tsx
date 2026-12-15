@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -18,6 +19,7 @@ import { useThemeColors } from '../../design-system/tokens/colors';
 import { useSafeBottomOffset } from '../../design-system/tokens/safeArea';
 import { cardShadow, radius, spacing } from '../../design-system/tokens/spacing';
 import { typography } from '../../design-system/tokens/typography';
+import { DictionaryService } from '../../domain/ports/DictionaryService';
 import { ExampleGenerator } from '../../domain/ports/ExampleGenerator';
 import { FolderRepository } from '../../domain/ports/FolderRepository';
 import { WordRepository } from '../../domain/ports/WordRepository';
@@ -27,6 +29,7 @@ export interface WordFormScreenProps {
   wordRepository: WordRepository;
   folderRepository: FolderRepository;
   exampleGenerator: ExampleGenerator;
+  dictionaryService: DictionaryService;
   editWordId?: string;
   defaultFolderId?: string;
   onClose: () => void;
@@ -38,6 +41,7 @@ export function WordFormScreen({
   wordRepository,
   folderRepository,
   exampleGenerator,
+  dictionaryService,
   editWordId,
   defaultFolderId,
   onClose,
@@ -66,16 +70,30 @@ export function WordFormScreen({
     errorMessage,
     canGenerateExample,
     generatingExample,
+    lookingUpDict,
+    lookupHint,
+    suggestedMeanings,
     handleSubmit,
     handleGenerateExample,
+    handleLookupDictionary,
+    applySuggestedMeaning,
   } = useWordForm({
     wordRepository,
     folderRepository,
     exampleGenerator,
+    dictionaryService,
     editWordId,
     defaultFolderId,
     onSaved: onClose,
   });
+
+  const openNaverDictionary = () => {
+    const q = word.trim();
+    const url = q
+      ? `https://en.dict.naver.com/#/search?query=${encodeURIComponent(q)}`
+      : 'https://en.dict.naver.com/';
+    void Linking.openURL(url);
+  };
 
   if (loading) {
     return (
@@ -202,6 +220,53 @@ export function WordFormScreen({
                   />
                 ) : null}
               </View>
+
+              {/* 360px 안전 슬림 액션 바: 뜻·예문 자동 찾기 + 네이버 사전 */}
+              <View style={styles.lookupBar}>
+                <Pressable
+                  onPress={() => void handleLookupDictionary()}
+                  disabled={lookingUpDict || !word.trim()}
+                  style={({ pressed }) => [
+                    styles.lookupBtn,
+                    {
+                      backgroundColor: colors.accentSoft,
+                      borderColor: colors.accent,
+                      opacity: !word.trim() ? 0.45 : pressed ? 0.75 : 1,
+                    },
+                  ]}
+                >
+                  {lookingUpDict ? (
+                    <ActivityIndicator size="small" color={colors.accent} />
+                  ) : (
+                    <Ionicons name="search" size={14} color={colors.accent} />
+                  )}
+                  <Text style={[typography.caption, { color: colors.accent, fontWeight: '700' }]}>
+                    {lookingUpDict ? '조회 중...' : '뜻·예문 자동 찾기'}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={openNaverDictionary}
+                  style={({ pressed }) => [
+                    styles.naverBtn,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: colors.border,
+                      opacity: pressed ? 0.72 : 1,
+                    },
+                  ]}
+                >
+                  <Text style={[typography.caption, { color: colors.textSecondary, fontWeight: '700' }]}>
+                    네이버 사전 ↗
+                  </Text>
+                </Pressable>
+              </View>
+
+              {lookupHint ? (
+                <Text style={[typography.caption, { color: colors.accent, marginTop: 2 }]}>
+                  {lookupHint}
+                </Text>
+              ) : null}
             </View>
 
             {/* 한국어 뜻 */}
@@ -221,6 +286,24 @@ export function WordFormScreen({
                 textAlignVertical="top"
                 style={[styles.input, styles.multiline, getInputStyle('meaning')]}
               />
+              {suggestedMeanings.length > 0 ? (
+                <View style={styles.suggestWrap}>
+                  {suggestedMeanings.map((item) => (
+                    <Pressable
+                      key={item}
+                      onPress={() => applySuggestedMeaning(item)}
+                      style={[
+                        styles.suggestChip,
+                        { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+                      ]}
+                    >
+                      <Text style={[typography.caption, { color: colors.accent, fontWeight: '600' }]}>
+                        + {item}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
             </View>
 
             {/* 영어 예문 */}
@@ -411,6 +494,42 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
+  },
+  lookupBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginTop: 4,
+  },
+  lookupBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 38,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
+  naverBtn: {
+    paddingHorizontal: spacing.md,
+    height: 38,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  suggestWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 4,
+  },
+  suggestChip: {
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 5,
+    borderRadius: radius.full,
+    borderWidth: 1,
   },
   input: {
     borderRadius: radius.md,

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Platform } from 'react-native';
 import { FolderWithCount, StarLevel } from '../../domain/models/Word';
+import { DictionaryService } from '../../domain/ports/DictionaryService';
 import { ExampleGenerator } from '../../domain/ports/ExampleGenerator';
 import { FolderRepository } from '../../domain/ports/FolderRepository';
 import { WordRepository } from '../../domain/ports/WordRepository';
@@ -9,6 +10,7 @@ export interface UseWordFormParams {
   wordRepository: WordRepository;
   folderRepository: FolderRepository;
   exampleGenerator: ExampleGenerator;
+  dictionaryService: DictionaryService;
   editWordId?: string;
   defaultFolderId?: string;
   onSaved: () => void;
@@ -18,6 +20,7 @@ export function useWordForm({
   wordRepository,
   folderRepository,
   exampleGenerator,
+  dictionaryService,
   editWordId,
   defaultFolderId,
   onSaved,
@@ -36,7 +39,11 @@ export function useWordForm({
   const [loading, setLoading] = useState(isEditMode);
   const [saving, setSaving] = useState(false);
   const [generatingExample, setGeneratingExample] = useState(false);
+  const [lookingUpDict, setLookingUpDict] = useState(false);
+  const [lookupHint, setLookupHint] = useState<string | null>(null);
+  const [suggestedMeanings, setSuggestedMeanings] = useState<string[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const lookupReqIdRef = useRef(0);
 
   const canGenerateExample = exampleGenerator.isAvailable();
 
@@ -162,6 +169,72 @@ export function useWordForm({
     }
   }, [canGenerateExample, word, meaning, exampleGenerator]);
 
+  const handleLookupDictionary = useCallback(async () => {
+    const trimmed = word.trim();
+    if (!trimmed) {
+      setLookupHint('먼저 영어 단어를 입력해 주세요.');
+      return;
+    }
+
+    lookupReqIdRef.current += 1;
+    const myReqId = lookupReqIdRef.current;
+
+    setLookingUpDict(true);
+    setLookupHint(null);
+    setSuggestedMeanings([]);
+
+    try {
+      const [dup, dictRes] = await Promise.all([
+        !editWordId ? wordRepository.findByWord(trimmed) : Promise.resolve(null),
+        dictionaryService.lookup(trimmed),
+      ]);
+
+      if (lookupReqIdRef.current !== myReqId) return;
+
+      if (dup) {
+        setLookupHint(`참고: "${dup.word}" 단어가 이미 단어장에 등록되어 있습니다.`);
+      }
+
+      if (!dictRes || (!dictRes.formattedMeaning && !dictRes.sampleExampleEn)) {
+        if (!dup) {
+          setLookupHint('자동 조회 결과가 없습니다. 직접 입력하거나 네이버 사전을 이용해 주세요.');
+        }
+        return;
+      }
+
+      if (dictRes.formattedMeaning) {
+        if (!meaning.trim()) {
+          setMeaning(dictRes.formattedMeaning);
+        } else {
+          // 기존 입력을 덮어쓰지 않고 추천 후보 칩으로 제공
+          setSuggestedMeanings(dictRes.koreanMeanings);
+          if (!dup) {
+            setLookupHint('기존 뜻이 있어 덮어쓰지 않았습니다. 아래 후보를 탭해 추가할 수 있습니다.');
+          }
+        }
+      }
+
+      if (!exampleEn.trim() && dictRes.sampleExampleEn) {
+        setExampleEn(dictRes.sampleExampleEn);
+        if (!exampleKo.trim() && dictRes.sampleExampleKo) {
+          setExampleKo(dictRes.sampleExampleKo);
+        }
+      }
+    } finally {
+      if (lookupReqIdRef.current === myReqId) {
+        setLookingUpDict(false);
+      }
+    }
+  }, [dictionaryService, editWordId, exampleEn, exampleKo, meaning, word, wordRepository]);
+
+  const applySuggestedMeaning = useCallback(
+    (item: string) => {
+      setMeaning((prev) => (prev.trim() ? `${prev.trim()}\n${item}` : item));
+      setSuggestedMeanings((prev) => prev.filter((x) => x !== item));
+    },
+    []
+  );
+
   return {
     isEditMode,
     word,
@@ -182,7 +255,12 @@ export function useWordForm({
     errorMessage,
     canGenerateExample,
     generatingExample,
+    lookingUpDict,
+    lookupHint,
+    suggestedMeanings,
     handleSubmit,
     handleGenerateExample,
+    handleLookupDictionary,
+    applySuggestedMeaning,
   };
 }

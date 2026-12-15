@@ -1,8 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -59,20 +60,37 @@ export function WordLookupSheet({
   const [starInput, setStarInput] = useState<StarLevel>(1);
   const [folderIdInput, setFolderIdInput] = useState<string | null>('__AUTO_READER__');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const lastTargetKeyRef = useRef<string>('');
 
   useEffect(() => {
-    if (!target) return;
-    setWordInput(target.suggestedWord);
-    setMeaningInput(target.suggestedMeaning);
-    setStarInput(1);
-    setErrorMsg(null);
-    const readerFolder = folders.find((f) => f.name === '비즈니스 읽기');
-    setFolderIdInput(readerFolder ? readerFolder.id : '__AUTO_READER__');
-  }, [target, folders]);
+    if (!target) {
+      lastTargetKeyRef.current = '';
+      return;
+    }
+    const targetKey = `${target.surfaceText}::${target.sentenceEn}`;
+    if (lastTargetKeyRef.current !== targetKey) {
+      lastTargetKeyRef.current = targetKey;
+      setWordInput(target.suggestedWord);
+      setMeaningInput(target.suggestedMeaning);
+      setStarInput(1);
+      setErrorMsg(null);
+      const readerFolder = folders.find((f) => f.name === '비즈니스 읽기');
+      setFolderIdInput(readerFolder ? readerFolder.id : '__AUTO_READER__');
+    } else if (!meaningInput.trim() && target.suggestedMeaning) {
+      // 비동기 영한 조회 결과가 도착했을 때 입력칸이 비어 있으면 자동 채움
+      setMeaningInput(target.suggestedMeaning);
+    }
+  }, [target, folders, meaningInput]);
 
   if (!target) {
     return null;
   }
+
+  const openNaverDictionary = () => {
+    const q = (wordInput || target.surfaceText).trim();
+    if (!q) return;
+    void Linking.openURL(`https://en.dict.naver.com/#/search?query=${encodeURIComponent(q)}`);
+  };
 
   const handleSave = async () => {
     setErrorMsg(null);
@@ -258,9 +276,16 @@ export function WordLookupSheet({
               ) : null}
 
               <View style={styles.field}>
-                <Text style={[typography.monoMeta, { color: colors.textSecondary, fontSize: 10 }]}>
-                  한국어 뜻 *
-                </Text>
+                <View style={styles.meaningLabelRow}>
+                  <Text style={[typography.monoMeta, { color: colors.textSecondary, fontSize: 10 }]}>
+                    한국어 뜻 *
+                  </Text>
+                  <Pressable onPress={openNaverDictionary} hitSlop={8} style={styles.naverLinkBtn}>
+                    <Text style={[typography.caption, { color: colors.accent, fontWeight: '700' }]}>
+                      네이버 사전 ↗
+                    </Text>
+                  </Pressable>
+                </View>
                 <TextInput
                   value={meaningInput}
                   onChangeText={setMeaningInput}
@@ -455,6 +480,14 @@ const styles = StyleSheet.create({
   },
   field: {
     gap: 5,
+  },
+  meaningLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  naverLinkBtn: {
+    paddingVertical: 2,
   },
   meaningInput: {
     minHeight: 68,

@@ -9,6 +9,7 @@ import { useSafeBottomOffset } from '../../design-system/tokens/safeArea';
 import { radius, spacing } from '../../design-system/tokens/spacing';
 import { typography } from '../../design-system/tokens/typography';
 import { ArticleRepository } from '../../domain/ports/ArticleRepository';
+import { DictionaryService } from '../../domain/ports/DictionaryService';
 import { FolderRepository } from '../../domain/ports/FolderRepository';
 import { TtsService } from '../../domain/ports/TtsService';
 import { WordRepository } from '../../domain/ports/WordRepository';
@@ -20,6 +21,7 @@ export interface ArticleReaderScreenProps {
   articleRepository: ArticleRepository;
   wordRepository: WordRepository;
   folderRepository: FolderRepository;
+  dictionaryService: DictionaryService;
   ttsService: TtsService;
   onBack: () => void;
   onOpenArticle: (articleId: string) => void;
@@ -31,6 +33,7 @@ export function ArticleReaderScreen({
   articleRepository,
   wordRepository,
   folderRepository,
+  dictionaryService,
   ttsService,
   onBack,
   onOpenArticle,
@@ -62,6 +65,7 @@ export function ArticleReaderScreen({
     articleRepository,
     wordRepository,
     folderRepository,
+    dictionaryService,
     ttsService
   );
 

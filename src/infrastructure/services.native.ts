@@ -6,6 +6,7 @@ import { getDatabase } from './database/sqliteClient';
 import { SqliteFolderRepository } from './database/SqliteFolderRepository';
 import { SqliteSettingsService } from './database/SqliteSettingsService';
 import { SqliteWordRepository } from './database/SqliteWordRepository';
+import { CompositeDictionaryService } from './dictionary/CompositeDictionaryService';
 import { ExpoTtsService } from './speech/ExpoTtsService';
 import type { AppServices } from './services';
 
@@ -20,6 +21,7 @@ export async function createAppServices(): Promise<AppServices> {
   await Promise.all([ttsService.loadSavedRate(), settingsService.load()]);
   const articleRepository = new LocalArticleRepository(settingsService);
   const articleGenerator = new ManualArticleGeneratorStub();
+  const dictionaryService = new CompositeDictionaryService();
   const exampleGenerator = new ManualExampleStub();
   const backupService = new FileBackupService();
 
@@ -28,6 +30,7 @@ export async function createAppServices(): Promise<AppServices> {
     folderRepository,
     articleRepository,
     articleGenerator,
+    dictionaryService,
     ttsService,
     settingsService,
     exampleGenerator,
