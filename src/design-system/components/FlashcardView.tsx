@@ -1,9 +1,9 @@
 import React, { useEffect } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, {
+  Easing,
   useAnimatedStyle,
   useSharedValue,
-  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { useThemeColors } from '../tokens/colors';
@@ -20,7 +20,9 @@ export interface FlashcardViewProps {
   isMeaningFirst: boolean;
   clozeSentence?: string | null;
   isFlipped: boolean;
-  onFlip: () => void;
+  onFlip?: () => void;
+  onRevealStart?: () => void;
+  onRevealEnd?: () => void;
   onSpeakWord?: () => void;
   onSpeakExample?: () => void;
   badgeText?: string;
@@ -75,6 +77,8 @@ export function FlashcardView({
   clozeSentence = null,
   isFlipped,
   onFlip,
+  onRevealStart,
+  onRevealEnd,
   onSpeakWord,
   onSpeakExample,
   badgeText,
@@ -87,16 +91,24 @@ export function FlashcardView({
   const revealProgress = useSharedValue(isFlipped ? 1 : 0);
 
   useEffect(() => {
-    revealProgress.value = isFlipped
-      ? withSpring(1, { damping: 20, stiffness: 250 })
-      : withTiming(0, { duration: 140 });
+    revealProgress.value = withTiming(isFlipped ? 1 : 0, {
+      duration: 240,
+      easing: Easing.out(Easing.cubic),
+    });
   }, [isFlipped, revealProgress]);
 
-  const answerStyle = useAnimatedStyle(() => ({
+  // 앞면 레이어: 부드러운 페이드 아웃 (겹침 0%)
+  const frontLayerStyle = useAnimatedStyle(() => ({
+    opacity: 1 - revealProgress.value,
+    transform: [{ scale: 1 - revealProgress.value * 0.02 }],
+  }));
+
+  // 뒷면(뜻·예문) 레이어: 눈이 편안한 부드러운 페이드 인
+  const backLayerStyle = useAnimatedStyle(() => ({
     opacity: revealProgress.value,
     transform: [
-      { translateY: (1 - revealProgress.value) * 14 },
-      { scale: 0.98 + revealProgress.value * 0.02 },
+      { translateY: (1 - revealProgress.value) * 8 },
+      { scale: 0.985 + revealProgress.value * 0.015 },
     ],
   }));
 
@@ -113,10 +125,13 @@ export function FlashcardView({
     : badgeText ?? 'CARD';
 
   const dynamicWordFont = getDynamicWordFontSize(wordText);
+  const useHoldInteraction = Boolean(onRevealStart || onRevealEnd);
 
   return (
     <Pressable
-      onPress={interactive ? onFlip : undefined}
+      onPressIn={interactive && useHoldInteraction ? onRevealStart : undefined}
+      onPressOut={interactive && useHoldInteraction ? onRevealEnd : undefined}
+      onPress={interactive && !useHoldInteraction ? onFlip : undefined}
       disabled={!interactive}
       style={[
         styles.card,
@@ -128,7 +143,7 @@ export function FlashcardView({
         },
       ]}
     >
-      {/* 상단 색인 카드 메타 헤더 */}
+      {/* 상단 고정 색인 카드 메타 헤더 (flexShrink: 0) */}
       <View style={[styles.topRow, { borderBottomColor: colors.border }]}>
         <View style={styles.topLeft}>
           <Text style={[typography.monoMeta, { color: colors.textTertiary }]}>
@@ -143,77 +158,33 @@ export function FlashcardView({
         <MemorySignalBars reviewCount={reviewCount} lapseCount={lapseCount} />
       </View>
 
-      {/* 앞면 영역 */}
-      <View style={[styles.frontSection, isFlipped && styles.frontSectionCompact]}>
-        {isClozeActive ? (
-          <Text
-            style={[
-              isFlipped ? typography.bodyLarge : typography.titleMedium,
-              styles.centeredText,
-              { color: colors.textPrimary },
-            ]}
-          >
-            {clozeSentence}
-          </Text>
-        ) : isMeaningFirst ? (
-          <Text
-            style={[
-              isFlipped ? typography.titleSmall : typography.titleLarge,
-              styles.centeredText,
-              { color: colors.textPrimary },
-            ]}
-          >
-            {meaningText}
-          </Text>
-        ) : (
-          <>
-            <Text
-              adjustsFontSizeToFit
-              minimumFontScale={0.65}
-              numberOfLines={3}
-              style={[
-                styles.heroWord,
-                styles.centeredText,
-                isFlipped
-                  ? {
-                      fontSize: Math.min(dynamicWordFont.fontSize, 26),
-                      lineHeight: Math.min(dynamicWordFont.lineHeight, 32),
-                    }
-                  : dynamicWordFont,
-                { color: colors.textPrimary },
-              ]}
-            >
-              {wordText}
-            </Text>
-            {onSpeakWord ? (
-              <AudioPulseButton label="발음 듣기" onPress={onSpeakWord} />
-            ) : null}
-          </>
-        )}
-      </View>
-
-      {/* 뒷면 (점선 절취선 아래 정답 & 예문 전개) */}
-      {isFlipped ? (
-        <Animated.View style={[styles.backContainer, answerStyle]}>
-          <View style={[styles.perforatedDivider, { borderColor: colors.border }]} />
-          <ScrollView
-            style={styles.backScroll}
-            contentContainerStyle={styles.backScrollContent}
-            showsVerticalScrollIndicator={false}
-          >
-            {isMeaningFirst || isClozeActive ? (
-              <View style={styles.reverseWordBlock}>
+      {/* 카드 본문: 앞면/뒷면을 독립 absolute 레이어로 분리해 겹침 원천 차단 */}
+      <View style={styles.cardBody}>
+        {/* 1. 앞면 레이어 */}
+        <Animated.View
+          pointerEvents={isFlipped ? 'none' : 'auto'}
+          style={[styles.layerAbsolute, styles.frontLayer, frontLayerStyle]}
+        >
+          <View style={styles.frontCenter}>
+            {isClozeActive ? (
+              <Text style={[typography.titleMedium, styles.centeredText, { color: colors.textPrimary }]}>
+                {clozeSentence}
+              </Text>
+            ) : isMeaningFirst ? (
+              <Text style={[typography.titleLarge, styles.centeredText, { color: colors.textPrimary }]}>
+                {meaningText}
+              </Text>
+            ) : (
+              <>
                 <Text
                   adjustsFontSizeToFit
                   minimumFontScale={0.65}
+                  numberOfLines={3}
                   style={[
                     styles.heroWord,
                     styles.centeredText,
-                    {
-                      fontSize: Math.min(dynamicWordFont.fontSize, 32),
-                      lineHeight: Math.min(dynamicWordFont.lineHeight, 38),
-                      color: colors.textPrimary,
-                    },
+                    dynamicWordFont,
+                    { color: colors.textPrimary },
                   ]}
                 >
                   {wordText}
@@ -221,47 +192,74 @@ export function FlashcardView({
                 {onSpeakWord ? (
                   <AudioPulseButton label="발음 듣기" onPress={onSpeakWord} />
                 ) : null}
-                {isClozeActive ? (
-                  <View style={[styles.meaningBlock, { width: '100%', marginTop: spacing.xs }]}>
-                    <Text style={[typography.monoMeta, { color: colors.textTertiary }]}>
-                      MEANING
-                    </Text>
-                    <Text style={[typography.titleMedium, { color: colors.textPrimary }]}>
-                      {meaningText}
-                    </Text>
-                  </View>
-                ) : null}
-              </View>
-            ) : (
-              <View style={styles.meaningBlock}>
-                <Text style={[typography.monoMeta, { color: colors.textTertiary }]}>MEANING</Text>
-                <Text style={[typography.titleMedium, { color: colors.textPrimary }]}>
-                  {meaningText}
-                </Text>
-              </View>
+              </>
             )}
+          </View>
 
-            {hasExample ? (
-              <View
+          <View style={styles.hintFooter}>
+            <Text style={[typography.caption, { color: colors.textTertiary }]}>
+              {useHoldInteraction
+                ? '꾹 누르는 동안 뜻·예문 보기 · 좌우 스와이프'
+                : '탭하여 정답 확인 · 좌우 스와이프'}
+            </Text>
+          </View>
+        </Animated.View>
+
+        {/* 2. 뒷면 레이어 (뜻 · 예문) */}
+        <Animated.View
+          pointerEvents={isFlipped ? 'auto' : 'none'}
+          style={[styles.layerAbsolute, backLayerStyle]}
+        >
+          <ScrollView
+            style={styles.backScroll}
+            contentContainerStyle={styles.backScrollContent}
+            showsVerticalScrollIndicator={false}
+          >
+            {/* 뒷면 상단 표제어 요약 (단독 블록으로 줄과 겹침 없음) */}
+            <View style={[styles.backWordHeader, { borderBottomColor: colors.border }]}>
+              <Text
+                numberOfLines={2}
                 style={[
-                  styles.exampleBox,
-                  { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                  styles.backWordText,
+                  { color: isMeaningFirst || isClozeActive ? colors.accent : colors.textPrimary },
                 ]}
               >
+                {wordText}
+              </Text>
+              {onSpeakWord ? (
+                <AudioPulseButton label="발음" compact onPress={onSpeakWord} />
+              ) : null}
+            </View>
+
+            {/* 한국어 뜻 */}
+            <View style={styles.meaningBlock}>
+              <Text style={[typography.monoMeta, { color: colors.textTertiary, fontSize: 10 }]}>
+                MEANING
+              </Text>
+              <Text style={[typography.titleMedium, styles.meaningText, { color: colors.textPrimary }]}>
+                {meaningText}
+              </Text>
+            </View>
+
+            {/* 예문 박스 (눈이 편안한 소프트 배경) */}
+            {hasExample ? (
+              <View style={[styles.exampleBox, { backgroundColor: colors.surfaceMuted }]}>
                 <View style={styles.exampleHeader}>
-                  <Text style={[typography.monoMeta, { color: colors.textTertiary }]}>CONTEXT</Text>
+                  <Text style={[typography.monoMeta, { color: colors.textTertiary, fontSize: 10 }]}>
+                    EXAMPLE
+                  </Text>
                   {onSpeakExample ? (
                     <AudioPulseButton label="예문" compact onPress={onSpeakExample} />
                   ) : null}
                 </View>
-                <Text style={[typography.bodyLarge, { color: colors.textPrimary }]}>
+                <Text style={[typography.bodyLarge, { color: colors.textPrimary, lineHeight: 25 }]}>
                   {renderHighlightedExample(exampleEn, wordText, colors.accent)}
                 </Text>
                 {exampleKo.trim().length > 0 ? (
                   <Text
                     style={[
                       typography.body,
-                      { color: colors.textSecondary, marginTop: spacing.xs },
+                      { color: colors.textSecondary, marginTop: spacing.xs, lineHeight: 22 },
                     ]}
                   >
                     {exampleKo}
@@ -271,13 +269,7 @@ export function FlashcardView({
             ) : null}
           </ScrollView>
         </Animated.View>
-      ) : (
-        <View style={styles.hintFooter}>
-          <Text style={[typography.monoMeta, { color: colors.textTertiary, fontSize: 10 }]}>
-            TAP TO REVEAL · SWIPE LEFT / RIGHT
-          </Text>
-        </View>
-      )}
+      </View>
     </Pressable>
   );
 }
@@ -290,10 +282,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     paddingHorizontal: spacing.xl,
     paddingTop: spacing.lg,
-    paddingBottom: spacing.xl,
-    justifyContent: 'space-between',
+    paddingBottom: spacing.lg,
   },
   topRow: {
+    flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -310,17 +302,28 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: radius.sm,
   },
-  frontSection: {
+  cardBody: {
+    flex: 1,
+    position: 'relative',
+    overflow: 'hidden',
+    marginTop: spacing.sm,
+  },
+  layerAbsolute: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  },
+  frontLayer: {
+    justifyContent: 'space-between',
+  },
+  frontCenter: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: spacing.lg,
     gap: spacing.lg,
-  },
-  frontSectionCompact: {
-    flex: 0,
     paddingVertical: spacing.md,
-    gap: spacing.sm,
   },
   centeredText: {
     textAlign: 'center',
@@ -329,34 +332,43 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: -0.8,
   },
-  backContainer: {
-    flex: 1,
-    marginTop: spacing.xs,
-  },
-  perforatedDivider: {
-    borderBottomWidth: 1,
-    borderStyle: 'dashed',
-    width: '100%',
-    marginBottom: spacing.md,
+  hintFooter: {
+    alignItems: 'center',
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.xs,
   },
   backScroll: {
     flex: 1,
   },
   backScrollContent: {
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.lg,
     gap: spacing.lg,
-    paddingBottom: spacing.md,
   },
-  reverseWordBlock: {
+  backWordHeader: {
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: spacing.md,
+    paddingBottom: spacing.md,
+    borderBottomWidth: 1,
+  },
+  backWordText: {
+    flex: 1,
+    fontSize: 22,
+    fontWeight: '800',
+    lineHeight: 28,
+    letterSpacing: -0.4,
   },
   meaningBlock: {
     gap: 6,
   },
+  meaningText: {
+    lineHeight: 27,
+  },
   exampleBox: {
     padding: spacing.lg,
-    borderRadius: radius.md,
-    borderWidth: 1,
+    borderRadius: radius.lg,
     gap: spacing.xs,
   },
   exampleHeader: {
@@ -364,9 +376,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 2,
-  },
-  hintFooter: {
-    alignItems: 'center',
-    paddingTop: spacing.sm,
   },
 });

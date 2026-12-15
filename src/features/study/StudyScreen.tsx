@@ -38,6 +38,7 @@ export interface StudyScreenProps {
   order: StudyOrder;
   folderId?: string;
   folderName?: string;
+  initialWordId?: string;
   onClose: () => void;
 }
 
@@ -50,6 +51,7 @@ export function StudyScreen({
   order,
   folderId,
   folderName,
+  initialWordId,
   onClose,
 }: StudyScreenProps) {
   const colors = useThemeColors();
@@ -68,7 +70,7 @@ export function StudyScreen({
     isFlipped,
     statusNotice,
     sessionHistory,
-    flipCard,
+    setRevealed,
     handleSwipe,
     jumpToWord,
     updateCurrentStar,
@@ -82,6 +84,7 @@ export function StudyScreen({
     mode,
     order,
     folderId,
+    initialWordId,
   });
 
   if (loading) {
@@ -237,7 +240,8 @@ export function StudyScreen({
               isMeaningFirst={isMeaningFirst}
               clozeSentence={currentCloze}
               isFlipped={isFlipped}
-              onFlip={flipCard}
+              onRevealStart={() => setRevealed(true)}
+              onRevealEnd={() => setRevealed(false)}
               onSpeakWord={speakWord}
               onSpeakExample={speakExample}
               cardNumber={cardSerial}

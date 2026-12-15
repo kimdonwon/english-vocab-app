@@ -23,7 +23,12 @@ export interface HomeScreenProps {
   wordRepository: WordRepository;
   folderRepository: FolderRepository;
   settingsService: SettingsService;
-  onStartStudy: (filter: StudyFilter, mode: StudyMode, order: StudyOrder) => void;
+  onStartStudy: (
+    filter: StudyFilter,
+    mode: StudyMode,
+    order: StudyOrder,
+    initialWordId?: string
+  ) => void;
   onStartRush: (filter: StudyFilter) => void;
   onAddWord: () => void;
 }
@@ -283,7 +288,7 @@ export function HomeScreen({
               <Pressable
                 onPress={() => {
                   if (activeCount > 0) {
-                    onStartStudy(selectedFilter, selectedMode, studyOrder);
+                    onStartStudy(selectedFilter, selectedMode, studyOrder, previewWord?.id);
                   }
                 }}
                 disabled={activeCount === 0}
@@ -350,7 +355,9 @@ export function HomeScreen({
                   label="학습 시작하기"
                   rightText={`${activeCount.toLocaleString()} WORDS`}
                   leftIcon={<Ionicons name="play" size={16} color={colors.primaryText} />}
-                  onPress={() => onStartStudy(selectedFilter, selectedMode, studyOrder)}
+                  onPress={() =>
+                    onStartStudy(selectedFilter, selectedMode, studyOrder, previewWord?.id)
+                  }
                   disabled={activeCount === 0}
                   fullWidth
                   style={styles.ctaButton}
@@ -390,7 +397,7 @@ export function HomeScreen({
                 </View>
               </View>
               <Text numberOfLines={1} style={[typography.caption, { color: colors.textSecondary }]}>
-                3초 진위 스와이프 서바이벌 · 한 손 콤보 챌린지
+                5초 진위 스와이프 서바이벌 · 한 손 콤보 챌린지
               </Text>
             </View>
             <View style={styles.rushRight}>

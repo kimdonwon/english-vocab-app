@@ -20,6 +20,7 @@ export interface UseStudySessionParams {
   mode: StudyMode;
   order: StudyOrder;
   folderId?: string;
+  initialWordId?: string;
 }
 
 interface RequeueEntry {
@@ -35,6 +36,7 @@ export function useStudySession({
   mode,
   order,
   folderId,
+  initialWordId,
 }: UseStudySessionParams) {
   const [loading, setLoading] = useState(true);
   const [totalCount, setTotalCount] = useState(0);
@@ -50,6 +52,7 @@ export function useStudySession({
   const requeueRef = useRef<RequeueEntry[]>([]);
   const latestCursorRef = useRef(0);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastRevealTtsSerialRef = useRef<number>(0);
 
   const showNotice = useCallback((msg: string) => {
     setStatusNotice(msg);
@@ -123,16 +126,20 @@ export function useStudySession({
 
         let first: Word | null = null;
         let second: Word | null = null;
+        const matchedInitial = initialWordId
+          ? orderedPool.find((w) => w.id === initialWordId) ?? null
+          : null;
 
         if (order === 'LATEST') {
-          first = orderedPool[0];
+          first = matchedInitial ?? orderedPool[0];
+          const remaining = orderedPool.filter((w) => w.id !== first?.id);
           latestCursorRef.current = 1;
-          if (orderedPool.length > 1) {
-            second = orderedPool[1];
+          if (remaining.length > 0) {
+            second = remaining[0];
             latestCursorRef.current = 2;
           }
         } else {
-          first = WordScheduler.pickNextWord(orderedPool, filter, []);
+          first = matchedInitial ?? WordScheduler.pickNextWord(orderedPool, filter, []);
           if (first && orderedPool.length > 1) {
             second = WordScheduler.pickNextWord(orderedPool, filter, [first.id]);
           }
@@ -153,7 +160,7 @@ export function useStudySession({
       }
       ttsService.stop();
     };
-  }, [wordRepository, ttsService, filter, order, folderId]);
+  }, [wordRepository, ttsService, filter, order, folderId, initialWordId]);
 
   // Auto-TTS: 일반 모드에서 새 카드 등장 시 자동 발음 재생
   useEffect(() => {
@@ -163,20 +170,26 @@ export function useStudySession({
     }
   }, [currentWord?.id, cardSerial, loading, mode, settingsService, ttsService]);
 
-  const flipCard = useCallback(() => {
-    if (!currentWord) return;
-    setIsFlipped((prev) => {
-      const nextFlipped = !prev;
+  const setRevealed = useCallback(
+    (revealed: boolean) => {
+      if (!currentWord) return;
+      setIsFlipped(revealed);
       if (
-        nextFlipped &&
+        revealed &&
+        lastRevealTtsSerialRef.current !== cardSerial &&
         settingsService.getAutoTts() &&
         (mode === 'MEANING_FIRST' || mode === 'CLOZE')
       ) {
+        lastRevealTtsSerialRef.current = cardSerial;
         ttsService.speak(currentWord.word);
       }
-      return nextFlipped;
-    });
-  }, [currentWord, mode, settingsService, ttsService]);
+    },
+    [cardSerial, currentWord, mode, settingsService, ttsService]
+  );
+
+  const flipCard = useCallback(() => {
+    setRevealed(!isFlipped);
+  }, [isFlipped, setRevealed]);
 
   const handleSwipe = useCallback(
     (direction: 'left' | 'right') => {
@@ -351,6 +364,7 @@ export function useStudySession({
     statusNotice,
     sessionHistory,
     flipCard,
+    setRevealed,
     handleSwipe,
     jumpToWord,
     updateCurrentStar,

@@ -43,19 +43,19 @@ export function formatRushMeaning(rawMeaning: string): string {
 }
 
 /**
- * 연속 콤보에 따른 라운드 제한시간 및 점수 배율 계산.
+ * 연속 콤보에 따른 라운드 제한시간 및 점수 배율 계산 (기본 5.0초 시작).
  */
 export function getRushTier(combo: number): RushTier {
   if (combo >= 20) {
-    return { limitMs: 1700, multiplier: 4, label: 'FEVER x4', isFever: true };
+    return { limitMs: 2800, multiplier: 4, label: 'FEVER x4', isFever: true };
   }
   if (combo >= 10) {
-    return { limitMs: 2100, multiplier: 3, label: 'COMBO x3', isFever: false };
+    return { limitMs: 3500, multiplier: 3, label: 'COMBO x3', isFever: false };
   }
   if (combo >= 5) {
-    return { limitMs: 2600, multiplier: 2, label: 'COMBO x2', isFever: false };
+    return { limitMs: 4200, multiplier: 2, label: 'COMBO x2', isFever: false };
   }
-  return { limitMs: 3200, multiplier: 1, label: 'x1', isFever: false };
+  return { limitMs: 5000, multiplier: 1, label: 'x1', isFever: false };
 }
 
 /**

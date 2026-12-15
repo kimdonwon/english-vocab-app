@@ -11,7 +11,8 @@ export default function HomeTabRoute() {
   const handleStartStudy = (
     filter: StudyFilter,
     mode: StudyMode,
-    order: StudyOrder
+    order: StudyOrder,
+    initialWordId?: string
   ) => {
     router.push({
       pathname: '/study',
@@ -19,6 +20,7 @@ export default function HomeTabRoute() {
         filter,
         mode,
         order,
+        ...(initialWordId ? { initialWordId } : {}),
       },
     });
   };

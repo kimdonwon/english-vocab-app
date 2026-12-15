@@ -30,6 +30,11 @@ const EMPTY_PREVIEWS: PreviewWordMap = {
   STAR_3: null,
 };
 
+function pickLatestWord(pool: Word[]): Word | null {
+  if (pool.length === 0) return null;
+  return pool.reduce((best, cur) => (cur.createdAt > best.createdAt ? cur : best), pool[0]);
+}
+
 export function useHomeStats(
   wordRepository: WordRepository,
   folderRepository: FolderRepository,
@@ -38,7 +43,8 @@ export function useHomeStats(
   const [stats, setStats] = useState<WordStats>(INITIAL_STATS);
   const [folders, setFolders] = useState<FolderWithCount[]>([]);
   const [dueCount, setDueCount] = useState(0);
-  const [previewWords, setPreviewWords] = useState<PreviewWordMap>(EMPTY_PREVIEWS);
+  const [randomPreviews, setRandomPreviews] = useState<PreviewWordMap>(EMPTY_PREVIEWS);
+  const [latestPreviews, setLatestPreviews] = useState<PreviewWordMap>(EMPTY_PREVIEWS);
   const [bestRushScore, setBestRushScore] = useState(() => settingsService.getBestRushScore());
   const [dailyProgress, setDailyProgress] = useState<DailyProgress>({
     todayReviewed: 0,
@@ -86,11 +92,17 @@ export function useHomeStats(
       setStats(nextStats);
       setFolders(folderData.folders);
       setDueCount(due);
-      setPreviewWords({
+      setRandomPreviews({
         ALL_RANDOM: pickNextWord(allWords, 'ALL_RANDOM', [], now),
         STAR_1: pickNextWord(star1Pool, 'STAR_1', [], now),
         STAR_2: pickNextWord(star2Pool, 'STAR_2', [], now),
         STAR_3: pickNextWord(star3Pool, 'STAR_3', [], now),
+      });
+      setLatestPreviews({
+        ALL_RANDOM: pickLatestWord(allWords),
+        STAR_1: pickLatestWord(star1Pool),
+        STAR_2: pickLatestWord(star2Pool),
+        STAR_3: pickLatestWord(star3Pool),
       });
       setBestRushScore(settingsService.getBestRushScore());
       setDailyProgress({
@@ -107,6 +119,8 @@ export function useHomeStats(
       void refresh();
     }, [refresh])
   );
+
+  const previewWords = studyOrder === 'LATEST' ? latestPreviews : randomPreviews;
 
   return {
     stats,
