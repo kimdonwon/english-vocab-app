@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StudyFilter, Word } from '../../domain/models/Word';
+import { ArticleRepository } from '../../domain/ports/ArticleRepository';
 import { SettingsService } from '../../domain/ports/SettingsService';
 import { WordRepository } from '../../domain/ports/WordRepository';
+import { extractMatchedWordsFromArticle } from '../../domain/services/WordMatcher';
 import {
   calculateRoundScore,
   ChoiceSide,
@@ -33,16 +35,20 @@ export interface RushHitEvent {
 
 export interface UseRushGameParams {
   wordRepository: WordRepository;
+  articleRepository?: ArticleRepository;
   settingsService: SettingsService;
   filter: StudyFilter;
   folderId?: string;
+  articleId?: string;
 }
 
 export function useRushGame({
   wordRepository,
+  articleRepository,
   settingsService,
   filter,
   folderId,
+  articleId,
 }: UseRushGameParams) {
   const [loading, setLoading] = useState(true);
   const [phase, setPhase] = useState<RushPhase>('PLAYING');
@@ -161,12 +167,16 @@ export function useRushGame({
     (async () => {
       setLoading(true);
       try {
-        const [targetPool, allWords] = await Promise.all([
-          folderId
-            ? wordRepository.getByFilter('ALL_RANDOM', folderId)
-            : wordRepository.getByFilter(filter),
-          wordRepository.getAll(),
-        ]);
+        const allWords = await wordRepository.getAll();
+        let targetPool: Word[];
+        if (articleId && articleRepository) {
+          const article = articleRepository.getById(articleId);
+          targetPool = article ? extractMatchedWordsFromArticle(article, allWords) : [];
+        } else if (folderId) {
+          targetPool = await wordRepository.getByFilter('ALL_RANDOM', folderId);
+        } else {
+          targetPool = await wordRepository.getByFilter(filter);
+        }
         if (!active) return;
         allTargetPoolRef.current = targetPool;
         decoyPoolRef.current = allWords;
@@ -186,7 +196,7 @@ export function useRushGame({
     return () => {
       active = false;
     };
-  }, [wordRepository, filter, folderId, startFreshGame]);
+  }, [wordRepository, articleRepository, filter, folderId, articleId, startFreshGame]);
 
   const toggleFluencyMode = useCallback(
     (nextFluency: boolean) => {

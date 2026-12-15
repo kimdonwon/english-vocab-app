@@ -36,9 +36,10 @@ export default function StudyRoute() {
     order?: string;
     folderId?: string;
     folderName?: string;
+    articleId?: string;
     initialWordId?: string;
   }>();
-  const { wordRepository, ttsService, settingsService } = useAppServices();
+  const { wordRepository, articleRepository, ttsService, settingsService } = useAppServices();
 
   const filter = parseFilter(params.filter);
   const mode = parseMode(params.mode);
@@ -47,6 +48,7 @@ export default function StudyRoute() {
   const folderName = Array.isArray(params.folderName)
     ? params.folderName[0]
     : params.folderName;
+  const articleId = Array.isArray(params.articleId) ? params.articleId[0] : params.articleId;
   const initialWordId = Array.isArray(params.initialWordId)
     ? params.initialWordId[0]
     : params.initialWordId;
@@ -54,6 +56,7 @@ export default function StudyRoute() {
   return (
     <StudyScreen
       wordRepository={wordRepository}
+      articleRepository={articleRepository}
       ttsService={ttsService}
       settingsService={settingsService}
       filter={filter}
@@ -61,6 +64,7 @@ export default function StudyRoute() {
       order={order}
       folderId={folderId}
       folderName={folderName}
+      articleId={articleId}
       initialWordId={initialWordId}
       onClose={() => router.back()}
     />

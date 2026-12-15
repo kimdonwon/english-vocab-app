@@ -37,6 +37,28 @@ export default function ArticleReaderRoute() {
           params: { id: wordId },
         })
       }
+      onStartArticleStudy={(id, label) =>
+        router.push({
+          pathname: '/study',
+          params: {
+            filter: 'ALL_RANDOM',
+            mode: 'NORMAL',
+            order: 'WEIGHTED_RANDOM',
+            articleId: id,
+            folderName: label,
+          },
+        })
+      }
+      onStartArticleRush={(id, label) =>
+        router.push({
+          pathname: '/rush',
+          params: {
+            filter: 'ALL_RANDOM',
+            articleId: id,
+            folderName: label,
+          },
+        })
+      }
     />
   );
 }

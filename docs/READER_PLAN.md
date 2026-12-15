@@ -157,9 +157,14 @@ src/
   │  [P2]                                (🔊)  │
   │  ...                                       │
   │                                            │
+  │  [▶ 이 글 단어 학습 (내 단어 N개)] [⚡RUSH]│  ← articleId 기반 동적 덱 학습·게임 진입
   │  [ ✓ 이 글 다 읽었어요 ]  [ 다음 글 → ]     │  ← 하단 완료 CTA (SafeArea 적용)
   └────────────────────────────────────────────┘
 ```
+
+### 3.3.1 아티클 내 단어 학습 & 게임 연동 (`articleId` 기반 동적 필터)
+- URL에 단어 ID 목록을 하드코딩하지 않고 **`articleId` 파라미터만** `/study` 및 `/rush`로 전달한다.
+- `useStudySession` / `useRushGame`이 `WordMatcher.extractMatchedWordsFromArticle(article, allWords)`를 통해 **방금 읽은 글에 등장한 내 단어장 단어들만 동적으로 추출**해 출제 풀을 구성한다. (글 읽는 중 새로 추가한 단어도 즉시 포함, `RUSH` 미끼는 전체 단어장에서 선별해 품질 유지)
 
 ### 3.4 단어 탭 팝업 시트 (`WordLookupSheet`)
 

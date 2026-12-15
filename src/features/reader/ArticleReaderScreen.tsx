@@ -26,6 +26,8 @@ export interface ArticleReaderScreenProps {
   onBack: () => void;
   onOpenArticle: (articleId: string) => void;
   onOpenEditWord: (wordId: string) => void;
+  onStartArticleStudy: (articleId: string, articleLabel: string) => void;
+  onStartArticleRush: (articleId: string, articleLabel: string) => void;
 }
 
 export function ArticleReaderScreen({
@@ -38,6 +40,8 @@ export function ArticleReaderScreen({
   onBack,
   onOpenArticle,
   onOpenEditWord,
+  onStartArticleStudy,
+  onStartArticleRush,
 }: ArticleReaderScreenProps) {
   const colors = useThemeColors();
   const bottomOffset = useSafeBottomOffset(8);
@@ -50,6 +54,7 @@ export function ArticleReaderScreen({
     showTranslations,
     setShowTranslations,
     tokenizedParagraphs,
+    matchedWordCount,
     lookupTarget,
     savingWord,
     toggleRead,
@@ -268,7 +273,57 @@ export function ArticleReaderScreen({
 
           <View style={[styles.perforated, { borderColor: colors.border }]} />
 
-          {/* 하단 완료 & 다음 글 */}
+          {/* 하단: 이 글 단어 학습 / RUSH + 완료 & 다음 글 */}
+          <View
+            style={[
+              styles.studyActionCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <View style={styles.studyCardHeader}>
+              <Text style={[typography.monoMeta, { color: colors.textTertiary, fontSize: 10 }]}>
+                ARTICLE VOCAB DECK
+              </Text>
+              <Text style={[typography.monoNumber, { color: colors.accent, fontSize: 12 }]}>
+                내 단어 {matchedWordCount}개
+              </Text>
+            </View>
+            <View style={styles.studyCardButtons}>
+              <Button
+                label="이 글 단어 학습"
+                leftIcon={<Ionicons name="play" size={16} color={colors.primaryText} />}
+                onPress={() =>
+                  onStartArticleStudy(
+                    article.id,
+                    `DOC.${String(article.number).padStart(2, '0')}`
+                  )
+                }
+                disabled={matchedWordCount === 0}
+                style={styles.flexOne}
+              />
+              <Pressable
+                onPress={() =>
+                  onStartArticleRush(
+                    article.id,
+                    `DOC.${String(article.number).padStart(2, '0')}`
+                  )
+                }
+                disabled={matchedWordCount < 2}
+                style={({ pressed }) => [
+                  styles.rushBtn,
+                  {
+                    backgroundColor: colors.dangerSoft,
+                    borderColor: colors.danger,
+                    opacity: matchedWordCount < 2 ? 0.4 : pressed ? 0.78 : 1,
+                  },
+                ]}
+              >
+                <Ionicons name="flash" size={16} color={colors.danger} />
+                <Text style={[typography.monoMeta, { color: colors.danger }]}>RUSH</Text>
+              </Pressable>
+            </View>
+          </View>
+
           <View style={styles.footerActions}>
             <Button
               label={isRead ? '읽음 완료됨' : '이 글 다 읽었어요'}
@@ -418,6 +473,32 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     borderRadius: radius.md,
     marginTop: 2,
+  },
+  studyActionCard: {
+    padding: spacing.lg,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    gap: spacing.sm,
+  },
+  studyCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  studyCardButtons: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  rushBtn: {
+    height: 50,
+    paddingHorizontal: spacing.lg,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
   },
   footerActions: {
     flexDirection: 'row',

@@ -25,6 +25,7 @@ import { useSafeBottomOffset } from '../../design-system/tokens/safeArea';
 import { cardShadow, radius, spacing } from '../../design-system/tokens/spacing';
 import { getDynamicWordFontSize, typography } from '../../design-system/tokens/typography';
 import { StudyFilter } from '../../domain/models/Word';
+import { ArticleRepository } from '../../domain/ports/ArticleRepository';
 import { SettingsService } from '../../domain/ports/SettingsService';
 import { TtsService } from '../../domain/ports/TtsService';
 import { WordRepository } from '../../domain/ports/WordRepository';
@@ -33,11 +34,13 @@ import { useRushGame } from './useRushGame';
 
 export interface RushGameScreenProps {
   wordRepository: WordRepository;
+  articleRepository?: ArticleRepository;
   ttsService: TtsService;
   settingsService: SettingsService;
   filter: StudyFilter;
   folderId?: string;
   folderName?: string;
+  articleId?: string;
   onClose: () => void;
 }
 
@@ -45,11 +48,13 @@ const TIMER_SEGMENTS = 20;
 
 export function RushGameScreen({
   wordRepository,
+  articleRepository,
   ttsService,
   settingsService,
   filter,
   folderId,
   folderName,
+  articleId,
   onClose,
 }: RushGameScreenProps) {
   const colors = useThemeColors();
@@ -87,9 +92,11 @@ export function RushGameScreen({
     promoteAllMissedToStar3,
   } = useRushGame({
     wordRepository,
+    articleRepository,
     settingsService,
     filter,
     folderId,
+    articleId,
   });
 
   const shakeX = useSharedValue(0);

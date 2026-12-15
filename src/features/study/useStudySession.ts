@@ -7,19 +7,23 @@ import {
   StudyOrder,
   Word,
 } from '../../domain/models/Word';
+import { ArticleRepository } from '../../domain/ports/ArticleRepository';
 import { SettingsService } from '../../domain/ports/SettingsService';
 import { TtsService } from '../../domain/ports/TtsService';
 import { WordRepository } from '../../domain/ports/WordRepository';
+import { extractMatchedWordsFromArticle } from '../../domain/services/WordMatcher';
 import { WordScheduler } from '../../domain/services/WordScheduler';
 
 export interface UseStudySessionParams {
   wordRepository: WordRepository;
+  articleRepository?: ArticleRepository;
   ttsService: TtsService;
   settingsService: SettingsService;
   filter: StudyFilter;
   mode: StudyMode;
   order: StudyOrder;
   folderId?: string;
+  articleId?: string;
   initialWordId?: string;
 }
 
@@ -30,12 +34,14 @@ interface RequeueEntry {
 
 export function useStudySession({
   wordRepository,
+  articleRepository,
   ttsService,
   settingsService,
   filter,
   mode,
   order,
   folderId,
+  articleId,
   initialWordId,
 }: UseStudySessionParams) {
   const [loading, setLoading] = useState(true);
@@ -102,7 +108,18 @@ export function useStudySession({
     (async () => {
       setLoading(true);
       try {
-        const fetched = await wordRepository.getByFilter(filter, folderId);
+        let fetched: Word[];
+        if (articleId && articleRepository) {
+          const article = articleRepository.getById(articleId);
+          if (article) {
+            const allWords = await wordRepository.getAll();
+            fetched = extractMatchedWordsFromArticle(article, allWords);
+          } else {
+            fetched = [];
+          }
+        } else {
+          fetched = await wordRepository.getByFilter(filter, folderId);
+        }
         if (!active) return;
 
         const orderedPool =
@@ -160,7 +177,7 @@ export function useStudySession({
       }
       ttsService.stop();
     };
-  }, [wordRepository, ttsService, filter, order, folderId, initialWordId]);
+  }, [wordRepository, articleRepository, ttsService, filter, order, folderId, articleId, initialWordId]);
 
   // Auto-TTS: 일반 모드에서 새 카드 등장 시 자동 발음 재생
   useEffect(() => {

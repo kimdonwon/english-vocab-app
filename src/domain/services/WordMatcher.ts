@@ -434,3 +434,27 @@ export function countArticleWordMatches(
     priorityWordCount: priorityIds.size,
   };
 }
+
+/**
+ * 아티클 본문에 등장한 내 단어장 단어들을 중복 없이 등장 순서대로 반환한다.
+ */
+export function extractMatchedWordsFromArticle(
+  article: Article,
+  allWords: Word[]
+): Word[] {
+  const index = buildWordLookupIndex(allWords);
+  const seenIds = new Set<string>();
+  const matched: Word[] = [];
+
+  for (const p of article.paragraphs) {
+    const tokens = tokenizeParagraph(p.en, p.ko, index);
+    for (const t of tokens) {
+      if (t.matchedWord && !seenIds.has(t.matchedWord.id)) {
+        seenIds.add(t.matchedWord.id);
+        matched.push(t.matchedWord);
+      }
+    }
+  }
+
+  return matched;
+}

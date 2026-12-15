@@ -24,6 +24,7 @@ import {
   StudyMode,
   StudyOrder,
 } from '../../domain/models/Word';
+import { ArticleRepository } from '../../domain/ports/ArticleRepository';
 import { SettingsService } from '../../domain/ports/SettingsService';
 import { TtsService } from '../../domain/ports/TtsService';
 import { WordRepository } from '../../domain/ports/WordRepository';
@@ -31,6 +32,7 @@ import { useStudySession } from './useStudySession';
 
 export interface StudyScreenProps {
   wordRepository: WordRepository;
+  articleRepository?: ArticleRepository;
   ttsService: TtsService;
   settingsService: SettingsService;
   filter: StudyFilter;
@@ -38,12 +40,14 @@ export interface StudyScreenProps {
   order: StudyOrder;
   folderId?: string;
   folderName?: string;
+  articleId?: string;
   initialWordId?: string;
   onClose: () => void;
 }
 
 export function StudyScreen({
   wordRepository,
+  articleRepository,
   ttsService,
   settingsService,
   filter,
@@ -51,6 +55,7 @@ export function StudyScreen({
   order,
   folderId,
   folderName,
+  articleId,
   initialWordId,
   onClose,
 }: StudyScreenProps) {
@@ -79,12 +84,14 @@ export function StudyScreen({
     speakExample,
   } = useStudySession({
     wordRepository,
+    articleRepository,
     ttsService,
     settingsService,
     filter,
     mode,
     order,
     folderId,
+    articleId,
     initialWordId,
   });
 

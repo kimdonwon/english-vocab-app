@@ -100,6 +100,16 @@ export function useArticleReader(
     return article.paragraphs.map((p) => tokenizeParagraph(p.en, p.ko, wordIndex));
   }, [article, wordIndex]);
 
+  const matchedWordCount = useMemo(() => {
+    const ids = new Set<string>();
+    for (const tokens of tokenizedParagraphs) {
+      for (const t of tokens) {
+        if (t.matchedWord) ids.add(t.matchedWord.id);
+      }
+    }
+    return ids.size;
+  }, [tokenizedParagraphs]);
+
   const toggleRead = useCallback(() => {
     if (!article) return;
     const next = !isRead;
@@ -276,6 +286,7 @@ export function useArticleReader(
     showTranslations,
     setShowTranslations,
     tokenizedParagraphs,
+    matchedWordCount,
     lookupTarget,
     savingWord,
     toggleRead,
