@@ -6,7 +6,7 @@ import { Button } from '../../design-system/components/Button';
 import { EmptyState } from '../../design-system/components/EmptyState';
 import { useThemeColors } from '../../design-system/tokens/colors';
 import { useSafeBottomOffset } from '../../design-system/tokens/safeArea';
-import { radius, spacing } from '../../design-system/tokens/spacing';
+import { cardShadow, radius, spacing } from '../../design-system/tokens/spacing';
 import { typography } from '../../design-system/tokens/typography';
 import { ArticleRepository } from '../../domain/ports/ArticleRepository';
 import { DictionaryService } from '../../domain/ports/DictionaryService';
@@ -55,6 +55,7 @@ export function ArticleReaderScreen({
     setShowTranslations,
     tokenizedParagraphs,
     matchedWordCount,
+    priorityWordCount,
     lookupTarget,
     savingWord,
     toggleRead,
@@ -170,35 +171,112 @@ export function ArticleReaderScreen({
           showsVerticalScrollIndicator={false}
           contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomOffset + 24 }]}
         >
-          {/* 아티클 헤더 카드 */}
-          <View style={styles.articleHeader}>
-            <Text style={[typography.monoMeta, { color: colors.accent }]}>
-              {article.contextMeta}
-            </Text>
-            <Text style={[typography.titleLarge, { color: colors.textPrimary, marginTop: 6 }]}>
-              {article.titleEn}
-            </Text>
-            <Text style={[typography.body, { color: colors.textSecondary, marginTop: 4 }]}>
-              {article.titleKo}
-            </Text>
-
-            {/* 3색 밑줄 범례 */}
-            <View style={[styles.legendBar, { backgroundColor: colors.surfaceMuted }]}>
-              <View style={styles.legendItem}>
-                <View style={[styles.legendDot, { backgroundColor: colors.accent }]} />
-                <Text style={[typography.caption, { color: colors.textSecondary }]}>내 단어</Text>
-              </View>
-              <View style={styles.legendItem}>
-                <View style={[styles.legendDot, { backgroundColor: colors.danger }]} />
-                <Text style={[typography.caption, { color: colors.textSecondary }]}>★3 취약</Text>
-              </View>
-              <Text style={[typography.caption, { color: colors.textTertiary }]}>
-                단어 탭 = 뜻·추가
+          {/* 에디토리얼 티켓 통합형 헤더 (제목 + 범례 + 학습/RUSH 상단 배치) */}
+          <View
+            style={[
+              styles.headerTicket,
+              cardShadow,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+                shadowColor: colors.shadow,
+              },
+            ]}
+          >
+            <View style={styles.ticketTop}>
+              <Text
+                numberOfLines={2}
+                style={[typography.monoMeta, { color: colors.accent }]}
+              >
+                {article.contextMeta}
               </Text>
+              <Text style={[styles.ticketTitleEn, { color: colors.textPrimary }]}>
+                {article.titleEn}
+              </Text>
+              <Text style={[typography.body, { color: colors.textSecondary, marginTop: 4 }]}>
+                {article.titleKo}
+              </Text>
+
+              <View style={styles.legendRow}>
+                <View style={styles.legendItem}>
+                  <View style={[styles.legendDot, { backgroundColor: colors.accent }]} />
+                  <Text style={[typography.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+                    내 단어 {matchedWordCount}
+                  </Text>
+                </View>
+                <View style={styles.legendItem}>
+                  <View style={[styles.legendDot, { backgroundColor: colors.danger }]} />
+                  <Text style={[typography.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+                    ★3 취약 {priorityWordCount}
+                  </Text>
+                </View>
+                <Text style={[typography.caption, { color: colors.textTertiary }]}>
+                  · 단어 탭=뜻·추가
+                </Text>
+              </View>
+            </View>
+
+            <View style={[styles.ticketPerforated, { borderColor: colors.border }]} />
+
+            <View style={styles.ticketActions}>
+              <Pressable
+                onPress={() =>
+                  onStartArticleStudy(
+                    article.id,
+                    `DOC.${String(article.number).padStart(2, '0')}`
+                  )
+                }
+                disabled={matchedWordCount === 0}
+                style={({ pressed }) => [
+                  styles.studyPillBtn,
+                  {
+                    backgroundColor: colors.primary,
+                    opacity: matchedWordCount === 0 ? 0.4 : pressed ? 0.8 : 1,
+                  },
+                ]}
+              >
+                <Ionicons name="play" size={14} color={colors.primaryText} />
+                <Text
+                  numberOfLines={1}
+                  style={[styles.studyPillText, { color: colors.primaryText }]}
+                >
+                  이 글 단어 학습
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={[typography.monoMeta, { color: colors.primaryText, opacity: 0.78, fontSize: 10 }]}
+                >
+                  {matchedWordCount}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() =>
+                  onStartArticleRush(
+                    article.id,
+                    `DOC.${String(article.number).padStart(2, '0')}`
+                  )
+                }
+                disabled={matchedWordCount < 2}
+                style={({ pressed }) => [
+                  styles.rushPillBtn,
+                  {
+                    backgroundColor: colors.dangerSoft,
+                    borderColor: colors.danger,
+                    opacity: matchedWordCount < 2 ? 0.4 : pressed ? 0.78 : 1,
+                  },
+                ]}
+              >
+                <Ionicons name="flash" size={14} color={colors.danger} />
+                <Text
+                  numberOfLines={1}
+                  style={[typography.monoMeta, { color: colors.danger, fontSize: 11 }]}
+                >
+                  RUSH
+                </Text>
+              </Pressable>
             </View>
           </View>
-
-          <View style={[styles.perforated, { borderColor: colors.border }]} />
 
           {/* 문단 본문 (인라인 단어 탭 가능) */}
           <View style={styles.paragraphsWrap}>
@@ -273,57 +351,7 @@ export function ArticleReaderScreen({
 
           <View style={[styles.perforated, { borderColor: colors.border }]} />
 
-          {/* 하단: 이 글 단어 학습 / RUSH + 완료 & 다음 글 */}
-          <View
-            style={[
-              styles.studyActionCard,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}
-          >
-            <View style={styles.studyCardHeader}>
-              <Text style={[typography.monoMeta, { color: colors.textTertiary, fontSize: 10 }]}>
-                ARTICLE VOCAB DECK
-              </Text>
-              <Text style={[typography.monoNumber, { color: colors.accent, fontSize: 12 }]}>
-                내 단어 {matchedWordCount}개
-              </Text>
-            </View>
-            <View style={styles.studyCardButtons}>
-              <Button
-                label="이 글 단어 학습"
-                leftIcon={<Ionicons name="play" size={16} color={colors.primaryText} />}
-                onPress={() =>
-                  onStartArticleStudy(
-                    article.id,
-                    `DOC.${String(article.number).padStart(2, '0')}`
-                  )
-                }
-                disabled={matchedWordCount === 0}
-                style={styles.flexOne}
-              />
-              <Pressable
-                onPress={() =>
-                  onStartArticleRush(
-                    article.id,
-                    `DOC.${String(article.number).padStart(2, '0')}`
-                  )
-                }
-                disabled={matchedWordCount < 2}
-                style={({ pressed }) => [
-                  styles.rushBtn,
-                  {
-                    backgroundColor: colors.dangerSoft,
-                    borderColor: colors.danger,
-                    opacity: matchedWordCount < 2 ? 0.4 : pressed ? 0.78 : 1,
-                  },
-                ]}
-              >
-                <Ionicons name="flash" size={16} color={colors.danger} />
-                <Text style={[typography.monoMeta, { color: colors.danger }]}>RUSH</Text>
-              </Pressable>
-            </View>
-          </View>
-
+          {/* 하단 완료 & 다음 글 */}
           <View style={styles.footerActions}>
             <Button
               label={isRead ? '읽음 완료됨' : '이 글 다 읽었어요'}
@@ -419,17 +447,30 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     gap: spacing.lg,
   },
-  articleHeader: {
-    paddingTop: spacing.xs,
+  headerTicket: {
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    overflow: 'hidden',
+    marginTop: spacing.xs,
   },
-  legendBar: {
+  ticketTop: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.md,
+  },
+  ticketTitleEn: {
+    fontSize: 22,
+    fontWeight: '800',
+    lineHeight: 28,
+    letterSpacing: -0.4,
+    marginTop: 6,
+  },
+  legendRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: spacing.sm + 2,
     marginTop: spacing.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.md,
   },
   legendItem: {
     flexDirection: 'row',
@@ -437,9 +478,46 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   legendDot: {
-    width: 8,
-    height: 8,
+    width: 7,
+    height: 7,
     borderRadius: radius.full,
+  },
+  ticketPerforated: {
+    borderBottomWidth: 1,
+    borderStyle: 'dashed',
+    marginHorizontal: spacing.lg,
+  },
+  ticketActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+  },
+  studyPillBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  studyPillText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    letterSpacing: -0.2,
+  },
+  rushPillBtn: {
+    height: 44,
+    paddingHorizontal: spacing.md + 2,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
   },
   perforated: {
     borderBottomWidth: 1,
@@ -473,32 +551,6 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     borderRadius: radius.md,
     marginTop: 2,
-  },
-  studyActionCard: {
-    padding: spacing.lg,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    gap: spacing.sm,
-  },
-  studyCardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  studyCardButtons: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  rushBtn: {
-    height: 50,
-    paddingHorizontal: spacing.lg,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
   },
   footerActions: {
     flexDirection: 'row',

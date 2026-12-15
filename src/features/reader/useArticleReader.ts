@@ -100,14 +100,23 @@ export function useArticleReader(
     return article.paragraphs.map((p) => tokenizeParagraph(p.en, p.ko, wordIndex));
   }, [article, wordIndex]);
 
-  const matchedWordCount = useMemo(() => {
-    const ids = new Set<string>();
+  const { matchedWordCount, priorityWordCount } = useMemo(() => {
+    const matchedIds = new Set<string>();
+    const priorityIds = new Set<string>();
     for (const tokens of tokenizedParagraphs) {
       for (const t of tokens) {
-        if (t.matchedWord) ids.add(t.matchedWord.id);
+        if (t.matchedWord) {
+          matchedIds.add(t.matchedWord.id);
+          if (t.matchedWord.star === 3 || t.matchedWord.lapseCount >= 3) {
+            priorityIds.add(t.matchedWord.id);
+          }
+        }
       }
     }
-    return ids.size;
+    return {
+      matchedWordCount: matchedIds.size,
+      priorityWordCount: priorityIds.size,
+    };
   }, [tokenizedParagraphs]);
 
   const toggleRead = useCallback(() => {
@@ -287,6 +296,7 @@ export function useArticleReader(
     setShowTranslations,
     tokenizedParagraphs,
     matchedWordCount,
+    priorityWordCount,
     lookupTarget,
     savingWord,
     toggleRead,
