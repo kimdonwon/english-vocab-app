@@ -4,6 +4,7 @@ import { ArticleRepository } from '../../domain/ports/ArticleRepository';
 import { SettingsService } from '../../domain/ports/SettingsService';
 import { WordRepository } from '../../domain/ports/WordRepository';
 import { extractMatchedWordsFromArticle } from '../../domain/services/WordMatcher';
+import { WordScheduler } from '../../domain/services/WordScheduler';
 import {
   calculateRoundScore,
   ChoiceSide,
@@ -206,18 +207,61 @@ export function useRushGame({
     [startFreshGame]
   );
 
+  const recordRushOutcome = useCallback(
+    (targetWord: Word, direction: 'left' | 'right') => {
+      const now = Date.now();
+      const evaluation = WordScheduler.evaluateSwipe(targetWord, direction, now);
+      const updatedWord: Word = {
+        ...targetWord,
+        reviewCount: evaluation.reviewCount,
+        lapseCount: evaluation.lapseCount,
+        lastReviewedAt: evaluation.lastReviewedAt,
+        nextReviewAt: evaluation.nextReviewAt,
+        star: evaluation.star,
+        fsrsStability: evaluation.fsrsStability,
+        fsrsDifficulty: evaluation.fsrsDifficulty,
+        fsrsState: evaluation.fsrsState,
+        fsrsScheduledDays: evaluation.fsrsScheduledDays,
+        updatedAt: now,
+      };
+
+      const patchList = (list: Word[]) =>
+        list.map((w) => (w.id === updatedWord.id ? updatedWord : w));
+
+      allTargetPoolRef.current = patchList(allTargetPoolRef.current);
+      activePoolRef.current = patchList(activePoolRef.current);
+      decoyPoolRef.current = patchList(decoyPoolRef.current);
+
+      void wordRepository.recordSwipeOutcome(updatedWord.id, {
+        reviewCount: evaluation.reviewCount,
+        lapseCount: evaluation.lapseCount,
+        lastReviewedAt: evaluation.lastReviewedAt,
+        nextReviewAt: evaluation.nextReviewAt,
+        star: evaluation.star,
+        fsrsStability: evaluation.fsrsStability,
+        fsrsDifficulty: evaluation.fsrsDifficulty,
+        fsrsState: evaluation.fsrsState,
+        fsrsScheduledDays: evaluation.fsrsScheduledDays,
+      });
+
+      return updatedWord;
+    },
+    [wordRepository]
+  );
+
   const handleMiss = useCallback(
     (reason: 'wrong' | 'timeout', chosenSide?: ChoiceSide) => {
       if (phase !== 'PLAYING' || !currentQuestion) return;
 
+      const updatedWord = recordRushOutcome(currentQuestion.word, 'left');
       const nextLives = Math.max(0, lives - 1);
       setLives(nextLives);
       setCombo(0);
       setTotalAnswered((prev) => prev + 1);
       setMissedWords((prev) =>
-        prev.some((w) => w.id === currentQuestion.word.id)
-          ? prev
-          : [currentQuestion.word, ...prev]
+        prev.some((w) => w.id === updatedWord.id)
+          ? prev.map((w) => (w.id === updatedWord.id ? updatedWord : w))
+          : [updatedWord, ...prev]
       );
 
       const chosenMeaning =
@@ -239,7 +283,7 @@ export function useRushGame({
 
       pendingGameOverRef.current = nextLives <= 0;
     },
-    [currentQuestion, lives, phase]
+    [currentQuestion, lives, phase, recordRushOutcome]
   );
 
   useEffect(() => {
@@ -268,6 +312,7 @@ export function useRushGame({
       const rem = Math.max(0, limitMs - elapsed);
 
       if (chosenSide === currentQuestion.correctSide) {
+        recordRushOutcome(currentQuestion.word, 'right');
         const prevTier = getRushTier(combo);
         const nextCombo = combo + 1;
         const nextTier = getRushTier(nextCombo);
@@ -296,7 +341,7 @@ export function useRushGame({
         handleMiss('wrong', chosenSide);
       }
     },
-    [combo, currentQuestion, handleMiss, limitMs, phase, round, spawnNextRound]
+    [combo, currentQuestion, handleMiss, limitMs, phase, recordRushOutcome, round, spawnNextRound]
   );
 
   const skipFeedback = useCallback(() => {

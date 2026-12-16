@@ -168,3 +168,9 @@ export interface Word {
 | **Step 1: 카드 홀드 버그 & 예문 TTS 해결** | `SwipeableDeck` 제스처 충돌 제거(`minDistance`/LongPress 분리 + 웹 롱프레스 방어), 하단 `[🔊 단어]`/`[🔊 예문]` 버튼 + 상단 `[📌 고정]` 토글 | `SwipeableDeck.tsx`, `FlashcardView.tsx`, `StudyScreen.tsx` | 꾹 누르기 중 풀림 0%, 손 뗀 상태에서 예문 TTS 즉시 재생, 핀 고정 시 스크롤 정상 |
 | **Step 2: `FSRS` (`ts-fsrs@^5.4.2`) 엔진 & DB v4** | `ts-fsrs@5.4.2` 설치, `Word`·`SwipeOutcomeInput` 확장, SQLite v4/Web/백업(`FileBackupService`, `WebBackupService`) 자동 마이그레이션, `WordScheduler.ts` FSRS 2-rating(`enable_short_term: false`) 전환, `MemorySignalBars` & 홈 장기 기억 지표 연동 | `Word.ts`, `WordRepository.ts`, `sqliteClient.ts`, `SqliteWordRepository.ts`, `WebWordRepository.ts`, `FileBackupService.ts`, `WebBackupService.ts`, `WordScheduler.ts`, `MemorySignalBars.tsx`, `HomeScreen.tsx` | `WordScheduler` 단위 테스트 통과(오답 시 완전 리셋 방지·지연 복습 보너스 검증), 기존 백업 호환 |
 | **Step 3: `CLOZE` 힌트 & `RUSH` 유창성·연출** | `maskWordInExample` 불규칙 숙어 보강, `CLOZE` 2단계 힌트 UI, `★3`/Leech 발화 넛지, `RUSH` 복습단어 필터 + `평균 반응 속도` + **콤보 플로팅/바운스/플래시 연출 + `FAKE` 적중 시 원래 뜻 토스트 + 오답 정답 비교 오버레이(`2.4초`/탭 스킵)** | `WordScheduler.ts`, `FlashcardView.tsx`, `StudyScreen.tsx`, `useRushGame.ts`, `RushGameScreen.tsx` | Cloze 마스킹률 ~99%, 콤보 연출/원래 뜻 노출 동작 확인, `npm run typecheck`, `npx expo export -p web` 통과 후 `main` 푸시 |
+
+---
+
+## 7. 후속 밸런스 및 학습량 연동 (2026-12-16)
+- **`WORD RUSH` 제한시간 상향 (`RushGameEngine.ts`)**: 기본 7.0초 시작 → 5콤보 6.0초 → 10콤보 5.0초 → 20콤보(FEVER) 4.0초로 전 구간 여유 확보.
+- **`WORD RUSH` FSRS & 일일 학습량 반영 (`useRushGame.ts`)**: 정답 시 `WordScheduler.evaluateSwipe(word, 'right')`, 오답/시간초과 시 `evaluateSwipe(word, 'left')`를 계산해 `wordRepository.recordSwipeOutcome()`으로 저장하여 홈 화면 `TODAY'S PULSE`와 복습 예정일(`DUE`)에 즉시 반영.

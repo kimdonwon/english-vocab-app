@@ -23,7 +23,7 @@ export const INITIAL_LIVES = 3;
 export const WRONG_FEEDBACK_MS = 2400;
 
 /**
- * 5초 제한시간 내 한눈에 읽히도록 다중 줄 뜻을 핵심 뜻 1~2줄(최대 48자)로 정제한다.
+ * 7초 제한시간 내 한눈에 읽히도록 다중 줄 뜻을 핵심 뜻 1~2줄(최대 48자)로 정제한다.
  */
 export function formatRushMeaning(rawMeaning: string): string {
   const lines = rawMeaning
@@ -47,19 +47,19 @@ export function formatRushMeaning(rawMeaning: string): string {
 }
 
 /**
- * 연속 콤보에 따른 라운드 제한시간 및 점수 배율 계산 (기본 5.0초 시작).
+ * 연속 콤보에 따른 라운드 제한시간 및 점수 배율 계산 (기본 7.0초 시작).
  */
 export function getRushTier(combo: number): RushTier {
   if (combo >= 20) {
-    return { limitMs: 2800, multiplier: 4, label: 'FEVER x4', isFever: true };
+    return { limitMs: 4000, multiplier: 4, label: 'FEVER x4', isFever: true };
   }
   if (combo >= 10) {
-    return { limitMs: 3500, multiplier: 3, label: 'COMBO x3', isFever: false };
+    return { limitMs: 5000, multiplier: 3, label: 'COMBO x3', isFever: false };
   }
   if (combo >= 5) {
-    return { limitMs: 4200, multiplier: 2, label: 'COMBO x2', isFever: false };
+    return { limitMs: 6000, multiplier: 2, label: 'COMBO x2', isFever: false };
   }
-  return { limitMs: 5000, multiplier: 1, label: 'x1', isFever: false };
+  return { limitMs: 7000, multiplier: 1, label: 'x1', isFever: false };
 }
 
 /**

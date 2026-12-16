@@ -18,6 +18,8 @@ export interface FlashcardViewProps {
   meaningText: string;
   exampleEn?: string;
   exampleKo?: string;
+  contextExampleEn?: string;
+  contextExampleKo?: string;
   isMeaningFirst: boolean;
   clozeSentence?: string | null;
   isFlipped: boolean;
@@ -89,6 +91,8 @@ export function FlashcardView({
   meaningText,
   exampleEn = '',
   exampleKo = '',
+  contextExampleEn = '',
+  contextExampleKo = '',
   isMeaningFirst,
   clozeSentence = null,
   isFlipped,
@@ -135,7 +139,10 @@ export function FlashcardView({
     ],
   }));
 
-  const hasExample = exampleEn.trim().length > 0;
+  const hasContextExample = contextExampleEn.trim().length > 0;
+  const hasExample =
+    exampleEn.trim().length > 0 &&
+    exampleEn.trim() !== contextExampleEn.trim();
   const isClozeActive = Boolean(clozeSentence && clozeSentence.trim().length > 0);
   const modeLabel = isClozeActive
     ? 'CLOZE'
@@ -317,6 +324,33 @@ export function FlashcardView({
               </Text>
             </View>
 
+            {/* 아티클 문맥 예문 (읽기 글에서 학습 진입 시 우선 표시) */}
+            {hasContextExample ? (
+              <View style={[styles.exampleBox, { backgroundColor: colors.accentSoft }]}>
+                <View style={styles.exampleHeader}>
+                  <Text style={[typography.monoMeta, { color: colors.accent, fontSize: 10 }]}>
+                    IN THIS ARTICLE
+                  </Text>
+                  {onSpeakExample ? (
+                    <AudioPulseButton label="예문" compact onPress={onSpeakExample} />
+                  ) : null}
+                </View>
+                <Text style={[typography.bodyLarge, { color: colors.textPrimary, lineHeight: 25 }]}>
+                  {renderHighlightedExample(contextExampleEn, wordText, colors.accent)}
+                </Text>
+                {contextExampleKo.trim().length > 0 ? (
+                  <Text
+                    style={[
+                      typography.body,
+                      { color: colors.textSecondary, marginTop: spacing.xs, lineHeight: 22 },
+                    ]}
+                  >
+                    {contextExampleKo}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+
             {/* 예문 박스 (눈이 편안한 소프트 배경) */}
             {hasExample ? (
               <View style={[styles.exampleBox, { backgroundColor: colors.surfaceMuted }]}>
@@ -324,7 +358,7 @@ export function FlashcardView({
                   <Text style={[typography.monoMeta, { color: colors.textTertiary, fontSize: 10 }]}>
                     EXAMPLE
                   </Text>
-                  {onSpeakExample ? (
+                  {onSpeakExample && !hasContextExample ? (
                     <AudioPulseButton label="예문" compact onPress={onSpeakExample} />
                   ) : null}
                 </View>

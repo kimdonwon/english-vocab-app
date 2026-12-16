@@ -11,7 +11,10 @@ import { ArticleRepository } from '../../domain/ports/ArticleRepository';
 import { SettingsService } from '../../domain/ports/SettingsService';
 import { TtsService } from '../../domain/ports/TtsService';
 import { WordRepository } from '../../domain/ports/WordRepository';
-import { extractMatchedWordsFromArticle } from '../../domain/services/WordMatcher';
+import {
+  ArticleWordContext,
+  extractArticleWordsWithContext,
+} from '../../domain/services/WordMatcher';
 import { WordScheduler } from '../../domain/services/WordScheduler';
 
 export interface UseStudySessionParams {
@@ -54,6 +57,7 @@ export function useStudySession({
   const [sessionHistory, setSessionHistory] = useState<SessionHistoryItem[]>([]);
 
   const wordsRef = useRef<Word[]>([]);
+  const articleContextMapRef = useRef<Record<string, ArticleWordContext>>({});
   const recentIdsRef = useRef<string[]>([]);
   const requeueRef = useRef<RequeueEntry[]>([]);
   const latestCursorRef = useRef(0);
@@ -109,11 +113,14 @@ export function useStudySession({
       setLoading(true);
       try {
         let fetched: Word[];
+        let nextContextMap: Record<string, ArticleWordContext> = {};
         if (articleId && articleRepository) {
           const article = articleRepository.getById(articleId);
           if (article) {
             const allWords = await wordRepository.getAll();
-            fetched = extractMatchedWordsFromArticle(article, allWords);
+            const extracted = extractArticleWordsWithContext(article, allWords);
+            fetched = extracted.words;
+            nextContextMap = extracted.contextByWordId;
           } else {
             fetched = [];
           }
@@ -121,6 +128,7 @@ export function useStudySession({
           fetched = await wordRepository.getByFilter(filter, folderId);
         }
         if (!active) return;
+        articleContextMapRef.current = nextContextMap;
 
         const orderedPool =
           order === 'LATEST'
@@ -354,10 +362,18 @@ export function useStudySession({
     ttsService.speak(currentWord.word);
   }, [currentWord, ttsService]);
 
+  const currentArticleContext = currentWord
+    ? articleContextMapRef.current[currentWord.id] ?? null
+    : null;
+  const nextArticleContext = nextWord
+    ? articleContextMapRef.current[nextWord.id] ?? null
+    : null;
+
   const speakExample = useCallback(() => {
-    if (!currentWord || !currentWord.exampleEn) return;
-    ttsService.speak(currentWord.exampleEn);
-  }, [currentWord, ttsService]);
+    const text = currentArticleContext?.sentenceEn || currentWord?.exampleEn;
+    if (!text) return;
+    ttsService.speak(text);
+  }, [currentArticleContext?.sentenceEn, currentWord, ttsService]);
 
   const currentCloze = useMemo(() => {
     if (mode !== 'CLOZE' || !currentWord) return null;
@@ -382,6 +398,8 @@ export function useStudySession({
     totalCount,
     currentWord,
     nextWord,
+    currentArticleContext,
+    nextArticleContext,
     currentCloze,
     nextCloze,
     cardSerial,

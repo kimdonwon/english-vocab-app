@@ -70,6 +70,8 @@ export function StudyScreen({
     totalCount,
     currentWord,
     nextWord,
+    currentArticleContext,
+    nextArticleContext,
     currentCloze,
     nextCloze,
     cardSerial,
@@ -279,6 +281,8 @@ export function StudyScreen({
               meaningText={currentWord.meaning}
               exampleEn={currentWord.exampleEn}
               exampleKo={currentWord.exampleKo}
+              contextExampleEn={currentArticleContext?.sentenceEn}
+              contextExampleKo={currentArticleContext?.sentenceKo}
               isMeaningFirst={isMeaningFirst}
               clozeSentence={currentCloze}
               isFlipped={isPinned || isFlipped}
@@ -300,6 +304,8 @@ export function StudyScreen({
                 meaningText={nextWord.meaning}
                 exampleEn={nextWord.exampleEn}
                 exampleKo={nextWord.exampleKo}
+                contextExampleEn={nextArticleContext?.sentenceEn}
+                contextExampleKo={nextArticleContext?.sentenceKo}
                 isMeaningFirst={isMeaningFirst}
                 clozeSentence={nextCloze}
                 isFlipped={false}
@@ -356,7 +362,7 @@ export function StudyScreen({
 
           <Pressable
             onPress={speakExample}
-            disabled={!currentWord.exampleEn.trim()}
+            disabled={!currentArticleContext?.sentenceEn && !currentWord.exampleEn.trim()}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="예문 듣기"
@@ -366,7 +372,12 @@ export function StudyScreen({
               {
                 backgroundColor: colors.surface,
                 borderColor: colors.border,
-                opacity: !currentWord.exampleEn.trim() ? 0.32 : pressed ? 0.72 : 1,
+                opacity:
+                  !currentArticleContext?.sentenceEn && !currentWord.exampleEn.trim()
+                    ? 0.32
+                    : pressed
+                    ? 0.72
+                    : 1,
               },
             ]}
           >

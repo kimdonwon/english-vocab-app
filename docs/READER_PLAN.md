@@ -221,3 +221,9 @@ export interface Article {
 | **Phase 2: Domain & Infrastructure** | `Article` 모델, `WordMatcher`(토크나이저·숙어/불규칙 원형 중복 체크), `ArticleRepository`·`ArticleGenerator` 포트, `LocalArticleRepository`, `FreeDictionaryLookup`, `SettingsService` 읽음 상태 저장 | `src/domain/models/Article.ts`, `src/domain/services/WordMatcher.ts`, `src/domain/ports/Article*.ts`, `src/infrastructure/articles/*`, `src/infrastructure/dictionary/*`, `SettingsService*` | `WordMatcher` 단위 테스트 통과(단수/복수/과거형/진행형/숙어 중복 감지 정확도 검증) |
 | **Phase 3: 4탭 플로팅 독 & Reader UI** | `FloatingDockTabBar` 4탭 세로 2단 개편, `ReaderListScreen`, `ArticleReaderScreen`(3색 밑줄·TTS·해석 토글), `WordLookupSheet`(중복 감지·예문 자동첨부 원탭 등록), 라우트 연결 | `FloatingDockTabBar.tsx`, `(tabs)/_layout.tsx`, `(tabs)/reader.tsx`, `reader/[id].tsx`, `src/features/reader/*` | 360px 소형 화면 하단 독 짤림 0%, 단어 탭→중복 체크→추가 후 본문 밑줄 즉시 갱신 확인 |
 | **Phase 4: 최종 검증 & 배포** | `npm run typecheck`, `npx expo export -p web`, 작업 메모리(`docs/memory/`) 기록, `main` 푸시 | 전체 프로젝트 | 타입 오류 0건, 웹 번들링 통과, GitHub Pages + EAS OTA 자동 배포 트리거 |
+
+---
+
+## 8. 후속 고도화 (v2.2.1 · 2026-12-16)
+1. **형태소 오매칭 제거 (`WordMatcher.ts`)**: `generateLemmaCandidates`에서 `-er`/`-est` 무조건 제거 로직을 삭제하여 `adapter → adapt`, `drawer → draw` 같은 파생 명사 오매칭 차단.
+2. **아티클 학습 문맥 예문 연동 (`WordMatcher.ts` / `useStudySession.ts` / `FlashcardView.tsx` / `StudyScreen.tsx`)**: 아티클 내 학습 진입 시 `extractArticleWordsWithContext`로 각 단어가 등장한 본문 문장(`sentenceEn`, `sentenceKo`)을 함께 추출해 카드 뒷면 `IN THIS ARTICLE` 박스로 우선 노출하고 `[예문]` TTS에서도 해당 문장을 재생하도록 개선.
