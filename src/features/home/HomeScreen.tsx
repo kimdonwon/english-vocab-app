@@ -12,7 +12,6 @@ import { FolderRepository } from '../../domain/ports/FolderRepository';
 import { SettingsService } from '../../domain/ports/SettingsService';
 import { WordRepository } from '../../domain/ports/WordRepository';
 import { ReviewSheet } from './ReviewSheet';
-import { StudyOptionsSheet } from './StudyOptionsSheet';
 import { useHomeStats } from './useHomeStats';
 
 export interface HomeScreenProps {
@@ -30,24 +29,16 @@ export interface HomeScreenProps {
   onAddWord: () => void;
 }
 
-const FILTER_LABELS: Record<StudyFilter, string> = {
-  ALL_RANDOM: '전체',
-  STAR_1: '★1',
-  STAR_2: '★2',
-  STAR_3: '★3',
-};
-
-const MODE_LABELS: Record<StudyMode, string> = {
-  NORMAL: '영→한',
-  MEANING_FIRST: '한→영',
-  CLOZE: '예문 빈칸',
-};
+const MODE_OPTIONS: readonly { mode: StudyMode; label: string }[] = [
+  { mode: 'NORMAL', label: '영→한' },
+  { mode: 'MEANING_FIRST', label: '한→영' },
+  { mode: 'CLOZE', label: '빈칸' },
+];
 
 /**
  * SUMI // Ink Memory 홈 화면
  * - 여백 한가운데 "오늘의 영단어 1장"이 주인공 (탭 = 즉시 학습 시작)
- * - 3색 시맨틱(먹 · 인주 · 송록) + 1px 헤어라인 + Zero-Box 캔버스
- * - ★3 취약 집중은 1탭 유지, 나머지 옵션은 StudyOptionsSheet로 깔끔하게 정리
+ * - 별도 조정 시트 없이 테두리 없는 1줄 타이포 바로 필터·방식·순서 모두 1탭 즉시 전환
  */
 export function HomeScreen({
   wordRepository,
@@ -75,7 +66,6 @@ export function HomeScreen({
   const [selectedFilter, setSelectedFilter] = useState<StudyFilter>('ALL_RANDOM');
   const [selectedMode, setSelectedMode] = useState<StudyMode>('NORMAL');
   const [reviewSheetOpen, setReviewSheetOpen] = useState(false);
-  const [optionsSheetOpen, setOptionsSheetOpen] = useState(false);
 
   const progressRatio = Math.min(
     1,
@@ -83,17 +73,17 @@ export function HomeScreen({
   );
   const goalReached = dailyProgress.todayReviewed >= dailyProgress.dailyGoal;
 
+  const filterItems: { filter: StudyFilter; label: string; count: number }[] = [
+    { filter: 'ALL_RANDOM', label: '전체', count: stats.total },
+    { filter: 'STAR_1', label: '★1', count: stats.star1 },
+    { filter: 'STAR_2', label: '★2', count: stats.star2 },
+    { filter: 'STAR_3', label: '★3', count: stats.star3 },
+  ];
+
   const activeCount =
-    selectedFilter === 'ALL_RANDOM'
-      ? stats.total
-      : selectedFilter === 'STAR_1'
-      ? stats.star1
-      : selectedFilter === 'STAR_2'
-      ? stats.star2
-      : stats.star3;
+    filterItems.find((item) => item.filter === selectedFilter)?.count ?? stats.total;
 
   const previewWord = previewWords[selectedFilter];
-  const isStar3Selected = selectedFilter === 'STAR_3';
   const isPreviewUrgent =
     Boolean(previewWord) &&
     (previewWord!.star === 3 ||
@@ -104,8 +94,8 @@ export function HomeScreen({
     ? getDynamicWordFontSize(previewWord.word)
     : { fontSize: 32, lineHeight: 38 };
 
-  const toggleStar3 = () => {
-    setSelectedFilter((prev) => (prev === 'STAR_3' ? 'ALL_RANDOM' : 'STAR_3'));
+  const toggleOrder = () => {
+    setStudyOrder(studyOrder === 'WEIGHTED_RANDOM' ? 'LATEST' : 'WEIGHTED_RANDOM');
   };
 
   return (
@@ -171,31 +161,31 @@ export function HomeScreen({
           </View>
 
           {/* 중앙 주인공: 오늘의 영단어 1장 (Text-as-Interface) */}
-          <Pressable
-            onPress={() => {
-              if (activeCount > 0) {
-                onStartStudy(selectedFilter, selectedMode, studyOrder, previewWord?.id);
-              }
-            }}
-            disabled={activeCount === 0}
-            style={({ pressed }) => [
-              styles.heroWordSection,
-              {
-                opacity: activeCount === 0 ? 0.5 : pressed ? 0.7 : 1,
-              },
-            ]}
-          >
-            <View
-              style={[
-                styles.heroInkBar,
+          <View style={styles.heroBlock}>
+            <Pressable
+              onPress={() => {
+                if (activeCount > 0) {
+                  onStartStudy(selectedFilter, selectedMode, studyOrder, previewWord?.id);
+                }
+              }}
+              disabled={activeCount === 0}
+              style={({ pressed }) => [
+                styles.heroWordSection,
                 {
-                  backgroundColor: isPreviewUrgent ? colors.accent : colors.textPrimary,
+                  opacity: activeCount === 0 ? 0.5 : pressed ? 0.7 : 1,
                 },
               ]}
-            />
-            <View style={styles.heroWordTextWrap}>
-              {previewWord ? (
-                <>
+            >
+              <View
+                style={[
+                  styles.heroInkBar,
+                  {
+                    backgroundColor: isPreviewUrgent ? colors.accent : colors.textPrimary,
+                  },
+                ]}
+              />
+              <View style={styles.heroWordTextWrap}>
+                {previewWord ? (
                   <Text
                     numberOfLines={2}
                     adjustsFontSizeToFit
@@ -211,28 +201,69 @@ export function HomeScreen({
                   >
                     {previewWord.word}
                   </Text>
-                  <Text
-                    numberOfLines={1}
-                    style={[typography.caption, { color: colors.textTertiary, marginTop: 8 }]}
-                  >
-                    {FILTER_LABELS[selectedFilter]} · {MODE_LABELS[selectedMode]} ·{' '}
-                    {studyOrder === 'LATEST' ? '최신 등록순' : '망각곡선'}
-                  </Text>
-                </>
-              ) : (
-                <>
-                  <Text style={[typography.titleMedium, { color: colors.textSecondary }]}>
-                    단어가 없습니다
-                  </Text>
-                  <Text style={[typography.caption, { color: colors.textTertiary, marginTop: 6 }]}>
-                    우측 상단 + 버튼으로 첫 단어를 추가해 보세요
-                  </Text>
-                </>
-              )}
-            </View>
-          </Pressable>
+                ) : (
+                  <>
+                    <Text style={[typography.titleMedium, { color: colors.textSecondary }]}>
+                      단어가 없습니다
+                    </Text>
+                    <Text style={[typography.caption, { color: colors.textTertiary, marginTop: 6 }]}>
+                      우측 상단 + 버튼으로 첫 단어를 추가해 보세요
+                    </Text>
+                  </>
+                )}
+              </View>
+            </Pressable>
 
-          {/* 메인 CTA + ★3 1탭 바로가기 + 조정 시트 */}
+            {/* 범위 1탭 텍스트 필터 (박스/테두리 없이 글씨 + 활성 인주 점만) */}
+            <View style={styles.filterLine}>
+              {filterItems.map((item) => {
+                const active = selectedFilter === item.filter;
+                const isStar3 = item.filter === 'STAR_3';
+                return (
+                  <Pressable
+                    key={item.filter}
+                    onPress={() => setSelectedFilter(item.filter)}
+                    hitSlop={8}
+                    style={({ pressed }) => [
+                      styles.typoTab,
+                      { opacity: pressed ? 0.6 : 1 },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.typoTabText,
+                        {
+                          color: active
+                            ? isStar3
+                              ? colors.accent
+                              : colors.textPrimary
+                            : colors.textTertiary,
+                          fontWeight: active ? '700' : '500',
+                        },
+                      ]}
+                    >
+                      {item.label}
+                      <Text style={styles.typoTabCount}> {item.count}</Text>
+                    </Text>
+                    <View
+                      style={[
+                        styles.activeDot,
+                        {
+                          backgroundColor: active
+                            ? isStar3
+                              ? colors.accent
+                              : colors.textPrimary
+                            : 'transparent',
+                        },
+                      ]}
+                    />
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          {/* 메인 CTA + 테두리 없는 1줄 타이포 바 (방식 · 순서 1탭 즉시 전환) */}
           <View style={styles.ctaArea}>
             <Button
               label="학습 시작하기"
@@ -244,57 +275,68 @@ export function HomeScreen({
               fullWidth
             />
 
-            <View style={styles.quickControlRow}>
-              <Pressable
-                onPress={toggleStar3}
-                hitSlop={6}
-                style={({ pressed }) => [
-                  styles.quickChip,
-                  {
-                    backgroundColor: isStar3Selected ? colors.accentSoft : 'transparent',
-                    borderColor: isStar3Selected ? colors.accent : colors.border,
-                    opacity: pressed ? 0.72 : 1,
-                  },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.miniDot,
-                    { backgroundColor: isStar3Selected ? colors.accent : colors.textTertiary },
-                  ]}
-                />
-                <Text
-                  style={[
-                    typography.caption,
-                    {
-                      color: isStar3Selected ? colors.accent : colors.textSecondary,
-                      fontWeight: '700',
-                    },
-                  ]}
-                >
-                  ★3 집중 ({stats.star3.toLocaleString()})
-                </Text>
-              </Pressable>
+            <View style={styles.inlineBar}>
+              <View style={styles.modeGroup}>
+                {MODE_OPTIONS.map((opt) => {
+                  const active = selectedMode === opt.mode;
+                  return (
+                    <Pressable
+                      key={opt.mode}
+                      onPress={() => setSelectedMode(opt.mode)}
+                      hitSlop={8}
+                      style={({ pressed }) => [
+                        styles.typoTab,
+                        { opacity: pressed ? 0.6 : 1 },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.typoTabText,
+                          {
+                            color: active ? colors.textPrimary : colors.textTertiary,
+                            fontWeight: active ? '700' : '500',
+                          },
+                        ]}
+                      >
+                        {opt.label}
+                      </Text>
+                      <View
+                        style={[
+                          styles.activeDot,
+                          { backgroundColor: active ? colors.accent : 'transparent' },
+                        ]}
+                      />
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <View style={[styles.verticalSep, { backgroundColor: colors.border }]} />
 
               <Pressable
-                onPress={() => setOptionsSheetOpen(true)}
-                hitSlop={6}
+                onPress={toggleOrder}
+                hitSlop={8}
                 style={({ pressed }) => [
-                  styles.optionsTrigger,
-                  { opacity: pressed ? 0.65 : 1 },
+                  styles.orderToggle,
+                  { opacity: pressed ? 0.6 : 1 },
                 ]}
               >
-                <Text style={[typography.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
-                  조정
+                <Text
+                  style={[
+                    styles.typoTabText,
+                    { color: colors.textPrimary, fontWeight: '600' },
+                  ]}
+                >
+                  {studyOrder === 'LATEST' ? '최신순' : '망각곡선'}
                 </Text>
-                <Ionicons name="chevron-down" size={14} color={colors.textSecondary} />
+                <Ionicons name="swap-vertical" size={13} color={colors.textTertiary} />
               </Pressable>
             </View>
           </View>
 
           <View style={[styles.hairline, { backgroundColor: colors.border }]} />
 
-          {/* 외웠던 단어 복습 행 (인주 도트 1개로 시선 유도) */}
+          {/* 외웠던 단어 복습 행 */}
           <Pressable
             onPress={() => setReviewSheetOpen(true)}
             style={({ pressed }) => [styles.actionRow, { opacity: pressed ? 0.6 : 1 }]}
@@ -347,18 +389,6 @@ export function HomeScreen({
           </Pressable>
         </View>
       </ScrollView>
-
-      <StudyOptionsSheet
-        visible={optionsSheetOpen}
-        stats={stats}
-        selectedFilter={selectedFilter}
-        selectedMode={selectedMode}
-        selectedOrder={studyOrder}
-        onSelectFilter={setSelectedFilter}
-        onSelectMode={setSelectedMode}
-        onSelectOrder={setStudyOrder}
-        onClose={() => setOptionsSheetOpen(false)}
-      />
 
       <ReviewSheet
         visible={reviewSheetOpen}
@@ -433,15 +463,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  heroBlock: {
+    paddingTop: 44,
+    paddingBottom: 32,
+    gap: spacing.xl,
+  },
   heroWordSection: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.lg,
-    paddingVertical: 56,
   },
   heroInkBar: {
     width: 3,
-    height: 56,
+    height: 52,
     borderRadius: 2,
   },
   heroWordTextWrap: {
@@ -452,35 +486,58 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: -0.8,
   },
+  filterLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.lg,
+    paddingLeft: spacing.lg + 3,
+  },
   ctaArea: {
     gap: spacing.md,
-    marginBottom: spacing.xxl,
+    marginBottom: spacing.xl,
   },
-  quickControlRow: {
+  inlineBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingHorizontal: spacing.xs,
+    paddingTop: 4,
   },
-  quickChip: {
+  modeGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 7,
-    borderRadius: radius.full,
-    borderWidth: 1,
+    gap: spacing.lg,
   },
-  miniDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+  typoTab: {
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 4,
   },
-  optionsTrigger: {
+  typoTabText: {
+    fontSize: 13,
+    lineHeight: 17,
+    letterSpacing: -0.2,
+  },
+  typoTabCount: {
+    fontSize: 11,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
+    opacity: 0.72,
+  },
+  activeDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+  },
+  verticalSep: {
+    width: 1,
+    height: 14,
+  },
+  orderToggle: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingVertical: 6,
-    paddingHorizontal: 4,
+    paddingVertical: 4,
   },
   hairline: {
     height: 1,
