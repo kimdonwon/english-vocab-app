@@ -380,7 +380,6 @@ export function RushGameScreen({
   }
 
   const timerRatio = limitMs > 0 ? Math.max(0, Math.min(1, remainingMs / limitMs)) : 0;
-  const filledSegments = Math.ceil(timerRatio * TIMER_SEGMENTS);
   const isDangerTime = timerRatio < 0.32;
   const wordFont = getDynamicWordFontSize(currentQuestion!.word.word);
 
@@ -512,27 +511,21 @@ export function RushGameScreen({
             </Animated.View>
           </View>
 
-          <View style={styles.fuseRow}>
-            {Array.from({ length: TIMER_SEGMENTS }, (_, idx) => {
-              const lit = idx < filledSegments;
-              return (
-                <View
-                  key={idx}
-                  style={[
-                    styles.fuseSegment,
-                    {
-                      backgroundColor: lit
-                        ? isDangerTime
-                          ? colors.danger
-                          : tier.isFever
-                          ? colors.danger
-                          : colors.primary
-                        : colors.surfaceMuted,
-                    },
-                  ]}
-                />
-              );
-            })}
+          {/* 단일 3px 인주 퓨즈 라인 */}
+          <View style={[styles.fuseTrack, { backgroundColor: colors.border }]}>
+            <View
+              style={[
+                styles.fuseFill,
+                {
+                  width: `${Math.round(timerRatio * 100)}%`,
+                  backgroundColor: isDangerTime
+                    ? colors.danger
+                    : tier.isFever
+                    ? colors.accent
+                    : colors.primary,
+                },
+              ]}
+            />
           </View>
         </View>
 
@@ -854,6 +847,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm + 2,
     paddingVertical: 3,
     borderRadius: radius.full,
+  },
+  fuseTrack: {
+    width: '100%',
+    height: 3,
+    borderRadius: 2,
+    overflow: 'hidden',
+  },
+  fuseFill: {
+    height: '100%',
+    borderRadius: 2,
   },
   fuseRow: {
     flexDirection: 'row',

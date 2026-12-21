@@ -176,7 +176,7 @@ export function VocabScreen({
     [wordRepository, loadData]
   );
 
-  const spineColors = [colors.primary, colors.accent, colors.success, colors.starActive, colors.danger];
+  const spineColors = [colors.primary, colors.textSecondary, colors.success, colors.accent];
 
   const gridFolders: (FolderWithCount & { isUnassigned?: boolean })[] = [
     ...folders,
@@ -288,56 +288,66 @@ export function VocabScreen({
   };
 
   const renderWordRow = useCallback(
-    ({ item }: { item: Word }) => (
-      <Pressable
-        onPress={() => onEditWord(item.id)}
-        style={({ pressed }) => [
-          styles.dictRow,
-          {
-            backgroundColor: colors.surface,
-            borderColor: colors.border,
-            opacity: pressed ? 0.8 : 1,
-          },
-        ]}
-      >
-        <View style={styles.dictLeft}>
-          <View style={styles.dictTitleRow}>
-            <View style={[styles.memDot, { backgroundColor: getMemoryDotColor(item) }]} />
+    ({ item }: { item: Word }) => {
+      const isUrgent = item.star === 3 || item.lapseCount >= 3;
+      const isMastered =
+        item.fsrsStability >= 21 || (item.fsrsState === 0 && item.reviewCount >= 4);
+      return (
+        <Pressable
+          onPress={() => onEditWord(item.id)}
+          style={({ pressed }) => [
+            styles.dictRow,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderLeftColor: isUrgent ? colors.accent : colors.border,
+              borderLeftWidth: isUrgent ? 3 : 1,
+              opacity: pressed ? 0.8 : 1,
+            },
+          ]}
+        >
+          <View style={styles.dictLeft}>
+            <View style={styles.dictTitleRow}>
+              <View style={[styles.memDot, { backgroundColor: getMemoryDotColor(item) }]} />
+              <Text
+                numberOfLines={1}
+                style={[
+                  typography.titleSmall,
+                  styles.flexOne,
+                  { color: isMastered ? colors.textTertiary : colors.textPrimary },
+                ]}
+              >
+                {item.word}
+              </Text>
+            </View>
             <Text
-              numberOfLines={1}
-              style={[typography.titleSmall, styles.flexOne, { color: colors.textPrimary }]}
+              numberOfLines={2}
+              style={[typography.body, { color: colors.textSecondary, marginTop: 3 }]}
             >
-              {item.word}
+              {item.meaning}
             </Text>
+            <View style={styles.dictMetaRow}>
+              <Text style={[typography.monoMeta, { color: colors.textTertiary, fontSize: 10 }]}>
+                REV {item.reviewCount}
+              </Text>
+              <StarRating
+                value={item.star}
+                onChange={(next) => handleStarChange(item, next)}
+                size={14}
+              />
+            </View>
           </View>
-          <Text
-            numberOfLines={2}
-            style={[typography.body, { color: colors.textSecondary, marginTop: 3 }]}
-          >
-            {item.meaning}
-          </Text>
-          <View style={styles.dictMetaRow}>
-            <Text style={[typography.monoMeta, { color: colors.textTertiary, fontSize: 10 }]}>
-              REV {item.reviewCount}
-            </Text>
-            <StarRating
-              value={item.star}
-              onChange={(next) => handleStarChange(item, next)}
-              size={14}
-            />
-          </View>
-        </View>
 
-        <View style={styles.dictActions}>
-          <Pressable
-            onPress={(e) => {
-              e.stopPropagation();
-              ttsService.speak(item.word);
-            }}
-            hitSlop={8}
-            style={[styles.circleAction, { backgroundColor: colors.accentSoft }]}
-          >
-            <Ionicons name="volume-high-outline" size={16} color={colors.accent} />
+          <View style={styles.dictActions}>
+            <Pressable
+              onPress={(e) => {
+                e.stopPropagation();
+                ttsService.speak(item.word);
+              }}
+              hitSlop={8}
+              style={[styles.circleAction, { backgroundColor: colors.surfaceMuted }]}
+            >
+              <Ionicons name="volume-high-outline" size={16} color={colors.textSecondary} />
           </Pressable>
           <Pressable
             onPress={(e) => {
@@ -351,7 +361,8 @@ export function VocabScreen({
           </Pressable>
         </View>
       </Pressable>
-    ),
+      );
+    },
     [colors, handleDeleteWord, handleStarChange, onEditWord, ttsService]
   );
 

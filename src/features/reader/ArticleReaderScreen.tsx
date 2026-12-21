@@ -199,13 +199,13 @@ export function ArticleReaderScreen({
 
               <View style={styles.legendRow}>
                 <View style={styles.legendItem}>
-                  <View style={[styles.legendDot, { backgroundColor: colors.accent }]} />
+                  <View style={[styles.legendDot, { backgroundColor: colors.textPrimary }]} />
                   <Text style={[typography.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
                     내 단어 {matchedWordCount}
                   </Text>
                 </View>
                 <View style={styles.legendItem}>
-                  <View style={[styles.legendDot, { backgroundColor: colors.danger }]} />
+                  <View style={[styles.legendDot, { backgroundColor: colors.accent }]} />
                   <Text style={[typography.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
                     ★3 취약 {priorityWordCount}
                   </Text>
@@ -324,9 +324,10 @@ export function ArticleReaderScreen({
                                 }
                               : isInVocab
                               ? {
-                                  color: colors.accent,
+                                  color: colors.textPrimary,
                                   fontWeight: '600',
                                   textDecorationLine: 'underline',
+                                  textDecorationColor: colors.textSecondary,
                                 }
                               : undefined
                           }

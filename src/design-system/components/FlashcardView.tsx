@@ -9,9 +9,8 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useThemeColors } from '../tokens/colors';
 import { cardShadow, radius, spacing } from '../tokens/spacing';
-import { getDynamicWordFontSize, typography } from '../tokens/typography';
+import { getDynamicWordFontSize, SERIF_FONT, typography } from '../tokens/typography';
 import { AudioPulseButton } from './AudioPulseButton';
-import { MemorySignalBars } from './MemorySignalBars';
 
 export interface FlashcardViewProps {
   wordText: string;
@@ -160,6 +159,16 @@ export function FlashcardView({
   const useHoldInteraction = Boolean(onRevealStart || onRevealEnd);
   const showSpeechNudge = (star === 3 || lapseCount >= 3) && !isMeaningFirst;
 
+  // 기억의 농도 (Ink Saturation): FSRS 안정성/복습 횟수로 하단 1.5px 엣지선 길이 결정
+  const isUrgentInk = star === 3 || lapseCount >= 3;
+  const stabilityRatio =
+    fsrsStability && fsrsStability > 0
+      ? Math.min(1, fsrsStability / 21)
+      : reviewCount > 0
+      ? Math.min(1, reviewCount / 5)
+      : 0;
+  const isMasteredInk = stabilityRatio >= 1;
+
   const displayedCloze =
     isClozeActive && clozeSentence
       ? clozeHintLevel >= 1
@@ -186,31 +195,33 @@ export function FlashcardView({
           : null,
       ]}
     >
-      {/* 상단 고정 색인 카드 메타 헤더 (flexShrink: 0) */}
-      <View style={[styles.topRow, { borderBottomColor: colors.border }]}>
-        <View style={styles.topLeft}>
-          <Text style={[typography.monoMeta, { color: colors.textTertiary }]}>
-            {numberLabel}
-          </Text>
-          <View style={[styles.modeBadge, { backgroundColor: colors.surfaceMuted }]}>
-            <Text style={[typography.monoMeta, { color: colors.textSecondary, fontSize: 10 }]}>
-              {modeLabel}
-            </Text>
-          </View>
-          {metaTag ? (
-            <View style={[styles.modeBadge, { backgroundColor: colors.accentSoft }]}>
-              <Text style={[typography.monoMeta, { color: colors.accent, fontSize: 10 }]}>
+      {/* 취약/★3 단어 좌측 2.5px 주홍 인주선 */}
+      {isUrgentInk ? (
+        <View style={[styles.urgentLeftBar, { backgroundColor: colors.accent }]} />
+      ) : null}
+
+      {/* 초슬림 상단 메타 (복습 날짜 / 모드일 때만 조용히 표시) */}
+      {(metaTag || isClozeActive || isMeaningFirst) ? (
+        <View style={styles.topRow}>
+          <View style={styles.topLeft}>
+            {metaTag ? (
+              <Text style={[typography.caption, { color: colors.textTertiary }]}>
                 {metaTag}
               </Text>
-            </View>
+            ) : null}
+            {isClozeActive || isMeaningFirst ? (
+              <Text style={[typography.caption, { color: colors.textTertiary }]}>
+                {modeLabel}
+              </Text>
+            ) : null}
+          </View>
+          {interactive && !isMeaningFirst && !isClozeActive ? (
+            <Text style={[typography.caption, { color: colors.textTertiary, opacity: 0.65 }]}>
+              {numberLabel}
+            </Text>
           ) : null}
         </View>
-        <MemorySignalBars
-          reviewCount={reviewCount}
-          lapseCount={lapseCount}
-          fsrsStability={fsrsStability}
-        />
-      </View>
+      ) : null}
 
       {/* 카드 본문: 앞면/뒷면을 독립 absolute 레이어로 분리해 겹침 원천 차단 */}
       <View style={styles.cardBody}>
@@ -268,7 +279,7 @@ export function FlashcardView({
                     styles.heroWord,
                     styles.centeredText,
                     dynamicWordFont,
-                    { color: colors.textPrimary },
+                    { color: isMasteredInk ? colors.textSecondary : colors.textPrimary },
                   ]}
                 >
                   {wordText}
@@ -389,6 +400,35 @@ export function FlashcardView({
           </ScrollView>
         </Animated.View>
       </View>
+
+      {/* 하단 2px 기억 엣지선 (새 단어=점선 · 학습 중=잉크 채움 · 장기기억=송록 완충) */}
+      <View
+        style={[
+          styles.memoryEdgeTrack,
+          {
+            backgroundColor: stabilityRatio > 0 ? colors.border : 'transparent',
+            borderTopWidth: stabilityRatio === 0 ? 1 : 0,
+            borderStyle: stabilityRatio === 0 ? 'dashed' : 'solid',
+            borderTopColor: colors.border,
+          },
+        ]}
+      >
+        {stabilityRatio > 0 ? (
+          <View
+            style={[
+              styles.memoryEdgeFill,
+              {
+                width: `${Math.max(8, Math.round(stabilityRatio * 100))}%`,
+                backgroundColor: isMasteredInk
+                  ? colors.success
+                  : isUrgentInk
+                  ? colors.accent
+                  : colors.primary,
+              },
+            ]}
+          />
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -397,19 +437,39 @@ const styles = StyleSheet.create({
   card: {
     flex: 1,
     width: '100%',
-    borderRadius: radius.xl,
+    borderRadius: 24,
     borderWidth: 1,
-    paddingHorizontal: spacing.xl,
-    paddingTop: spacing.lg,
-    paddingBottom: spacing.lg,
+    paddingHorizontal: spacing.xxl,
+    paddingTop: spacing.xl,
+    paddingBottom: spacing.xl,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  urgentLeftBar: {
+    position: 'absolute',
+    left: 0,
+    top: spacing.xxl,
+    bottom: spacing.xxl,
+    width: 3,
+    borderTopRightRadius: 2,
+    borderBottomRightRadius: 2,
+  },
+  memoryEdgeTrack: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 2,
+  },
+  memoryEdgeFill: {
+    height: '100%',
   },
   topRow: {
     flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingBottom: spacing.md,
-    borderBottomWidth: 1,
+    paddingBottom: spacing.sm,
   },
   topLeft: {
     flexDirection: 'row',
@@ -441,14 +501,15 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: spacing.lg,
+    gap: spacing.xl,
     paddingVertical: spacing.md,
   },
   centeredText: {
     textAlign: 'center',
   },
   heroWord: {
-    fontWeight: '800',
+    fontFamily: SERIF_FONT,
+    fontWeight: '700',
     letterSpacing: -0.8,
   },
   hintFooter: {

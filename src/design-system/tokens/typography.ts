@@ -6,7 +6,27 @@ const MONO_FONT = Platform.select({
   default: 'ui-monospace, SFMono-Regular, Menlo, monospace',
 });
 
+export const SERIF_FONT = Platform.select({
+  ios: 'Georgia',
+  android: 'serif',
+  default: "Georgia, 'Times New Roman', serif",
+});
+
 export const typography = {
+  serifDisplay: {
+    fontFamily: SERIF_FONT,
+    fontSize: 40,
+    fontWeight: '700' as const,
+    lineHeight: 46,
+    letterSpacing: -0.8,
+  },
+  serifTitle: {
+    fontFamily: SERIF_FONT,
+    fontSize: 24,
+    fontWeight: '700' as const,
+    lineHeight: 32,
+    letterSpacing: -0.4,
+  },
   heroNumber: {
     fontSize: 40,
     fontWeight: '800' as const,
@@ -83,10 +103,10 @@ export function getDynamicWordFontSize(word: string): {
 } {
   const len = word.trim().length;
   if (len <= 10) {
-    return { fontSize: 40, lineHeight: 46 };
+    return { fontSize: 44, lineHeight: 50 };
   }
   if (len <= 16) {
-    return { fontSize: 32, lineHeight: 38 };
+    return { fontSize: 34, lineHeight: 40 };
   }
-  return { fontSize: 24, lineHeight: 31 };
+  return { fontSize: 26, lineHeight: 32 };
 }

@@ -135,15 +135,24 @@ export function FolderDetailScreen({
   const renderItem = useCallback(
     ({ item }: { item: Word }) => {
       const isHidden = blindPeek && !revealedIds.has(item.id);
+      const isUrgent = item.star === 3 || item.lapseCount >= 3;
+      const isMastered =
+        item.fsrsStability >= 21 || (item.fsrsState === 0 && item.reviewCount >= 4);
       return (
         <Pressable
           onPress={() => (blindPeek ? toggleRevealWord(item.id) : onEditWord(item.id))}
           style={({ pressed }) => [
             styles.wordCard,
             {
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
-              opacity: pressed ? 0.8 : 1,
+              backgroundColor: 'transparent',
+              borderColor: 'transparent',
+              borderBottomColor: colors.border,
+              borderLeftColor: isUrgent ? colors.accent : 'transparent',
+              borderLeftWidth: isUrgent ? 2.5 : 0,
+              paddingLeft: isUrgent ? spacing.md : 0,
+              borderRadius: 0,
+              borderBottomWidth: 1,
+              opacity: pressed ? 0.72 : 1,
             },
           ]}
         >
@@ -151,7 +160,13 @@ export function FolderDetailScreen({
             <View style={styles.wordTitleWrap}>
               <Text
                 numberOfLines={1}
-                style={[typography.titleSmall, { color: colors.textPrimary, flexShrink: 1 }]}
+                style={[
+                  typography.titleSmall,
+                  {
+                    color: isMastered ? colors.textTertiary : colors.textPrimary,
+                    flexShrink: 1,
+                  },
+                ]}
               >
                 {item.word}
               </Text>
@@ -161,9 +176,9 @@ export function FolderDetailScreen({
                   ttsService.speak(item.word);
                 }}
                 hitSlop={8}
-                style={[styles.ttsMini, { backgroundColor: colors.accentSoft }]}
+                style={[styles.ttsMini, { backgroundColor: colors.surfaceMuted }]}
               >
-                <Ionicons name="volume-high-outline" size={14} color={colors.accent} />
+                <Ionicons name="volume-high-outline" size={14} color={colors.textSecondary} />
               </Pressable>
             </View>
             <StarRating
