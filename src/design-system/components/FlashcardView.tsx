@@ -29,6 +29,7 @@ export interface FlashcardViewProps {
   onSpeakWord?: () => void;
   onSpeakExample?: () => void;
   badgeText?: string;
+  metaTag?: string;
   cardNumber?: number;
   reviewCount?: number;
   lapseCount?: number;
@@ -102,6 +103,7 @@ export function FlashcardView({
   onSpeakWord,
   onSpeakExample,
   badgeText,
+  metaTag,
   cardNumber,
   reviewCount = 0,
   lapseCount = 0,
@@ -195,6 +197,13 @@ export function FlashcardView({
               {modeLabel}
             </Text>
           </View>
+          {metaTag ? (
+            <View style={[styles.modeBadge, { backgroundColor: colors.accentSoft }]}>
+              <Text style={[typography.monoMeta, { color: colors.accent, fontSize: 10 }]}>
+                {metaTag}
+              </Text>
+            </View>
+          ) : null}
         </View>
         <MemorySignalBars
           reviewCount={reviewCount}

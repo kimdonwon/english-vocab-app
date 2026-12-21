@@ -12,7 +12,7 @@ import {
 import { FolderRepository } from '../../domain/ports/FolderRepository';
 import { SettingsService } from '../../domain/ports/SettingsService';
 import { WordRepository } from '../../domain/ports/WordRepository';
-import { pickNextWord } from '../../domain/services/WordScheduler';
+import { pickNextWord, getReviewCounts, ReviewCounts } from '../../domain/services/WordScheduler';
 
 const INITIAL_STATS: WordStats = {
   total: 0,
@@ -44,6 +44,12 @@ export function useHomeStats(
   const [folders, setFolders] = useState<FolderWithCount[]>([]);
   const [dueCount, setDueCount] = useState(0);
   const [longTermCount, setLongTermCount] = useState(0);
+  const [reviewCounts, setReviewCounts] = useState<ReviewCounts>({
+    totalReviewed: 0,
+    dueCount: 0,
+    recentCount: 0,
+    oldestCount: 0,
+  });
   const [randomPreviews, setRandomPreviews] = useState<PreviewWordMap>(EMPTY_PREVIEWS);
   const [latestPreviews, setLatestPreviews] = useState<PreviewWordMap>(EMPTY_PREVIEWS);
   const [bestRushScore, setBestRushScore] = useState(() => settingsService.getBestRushScore());
@@ -76,16 +82,13 @@ export function useHomeStats(
       ]);
 
       const now = Date.now();
-      let due = 0;
+      const nextReviewCounts = getReviewCounts(allWords, now);
       let longTerm = 0;
       const star1Pool: Word[] = [];
       const star2Pool: Word[] = [];
       const star3Pool: Word[] = [];
 
       for (const w of allWords) {
-        if (w.nextReviewAt !== null && w.nextReviewAt <= now) {
-          due += 1;
-        }
         if (w.fsrsStability >= 21 || (w.fsrsState === 0 && w.reviewCount >= 4)) {
           longTerm += 1;
         }
@@ -96,7 +99,8 @@ export function useHomeStats(
 
       setStats(nextStats);
       setFolders(folderData.folders);
-      setDueCount(due);
+      setDueCount(nextReviewCounts.dueCount);
+      setReviewCounts(nextReviewCounts);
       setLongTermCount(longTerm);
       setRandomPreviews({
         ALL_RANDOM: pickNextWord(allWords, 'ALL_RANDOM', [], now),
@@ -133,6 +137,7 @@ export function useHomeStats(
     folders,
     dueCount,
     longTermCount,
+    reviewCounts,
     previewWords,
     bestRushScore,
     dailyProgress,

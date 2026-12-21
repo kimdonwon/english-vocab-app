@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import React from 'react';
-import { StudyFilter, StudyMode, StudyOrder } from '../../domain/models/Word';
+import { ReviewScope, StudyFilter, StudyMode, StudyOrder } from '../../domain/models/Word';
 import { HomeScreen } from '../../features/home/HomeScreen';
 import { useAppServices } from '../_layout';
 
@@ -25,6 +25,25 @@ export default function HomeTabRoute() {
     });
   };
 
+  const handleStartReview = (reviewScope: ReviewScope, mode: StudyMode) => {
+    const labelMap: Record<ReviewScope, string> = {
+      SMART: 'SMART REVIEW',
+      DUE: 'DUE REVIEW',
+      OLDEST: 'OLDEST REVIEW',
+      RECENT: 'RECENT 3D',
+    };
+    router.push({
+      pathname: '/study',
+      params: {
+        filter: 'ALL_RANDOM',
+        mode,
+        order: 'LATEST',
+        reviewScope,
+        folderName: labelMap[reviewScope],
+      },
+    });
+  };
+
   const handleStartRush = (filter: StudyFilter) => {
     router.push({
       pathname: '/rush',
@@ -44,6 +63,7 @@ export default function HomeTabRoute() {
       folderRepository={folderRepository}
       settingsService={settingsService}
       onStartStudy={handleStartStudy}
+      onStartReview={handleStartReview}
       onStartRush={handleStartRush}
       onAddWord={handleAddWord}
     />

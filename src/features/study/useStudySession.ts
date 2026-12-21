@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ReviewScope,
   SessionHistoryItem,
   StarLevel,
   StudyFilter,
@@ -27,6 +28,7 @@ export interface UseStudySessionParams {
   order: StudyOrder;
   folderId?: string;
   articleId?: string;
+  reviewScope?: ReviewScope;
   initialWordId?: string;
 }
 
@@ -45,6 +47,7 @@ export function useStudySession({
   order,
   folderId,
   articleId,
+  reviewScope,
   initialWordId,
 }: UseStudySessionParams) {
   const [loading, setLoading] = useState(true);
@@ -90,7 +93,7 @@ export function useStudySession({
         if (found) return found;
       }
 
-      if (order === 'LATEST') {
+      if (order === 'LATEST' || reviewScope) {
         const nextIdx = latestCursorRef.current % pool.length;
         latestCursorRef.current += 1;
         const candidate = pool[nextIdx];
@@ -104,7 +107,7 @@ export function useStudySession({
 
       return WordScheduler.pickNextWord(pool, filter, excludeIds);
     },
-    [filter, order]
+    [filter, order, reviewScope]
   );
 
   useEffect(() => {
@@ -114,7 +117,10 @@ export function useStudySession({
       try {
         let fetched: Word[];
         let nextContextMap: Record<string, ArticleWordContext> = {};
-        if (articleId && articleRepository) {
+        if (reviewScope) {
+          const allWords = await wordRepository.getAll();
+          fetched = WordScheduler.buildReviewQueue(allWords, reviewScope);
+        } else if (articleId && articleRepository) {
           const article = articleRepository.getById(articleId);
           if (article) {
             const allWords = await wordRepository.getAll();
@@ -130,10 +136,11 @@ export function useStudySession({
         if (!active) return;
         articleContextMapRef.current = nextContextMap;
 
-        const orderedPool =
-          order === 'LATEST'
-            ? [...fetched].sort((a, b) => b.createdAt - a.createdAt)
-            : fetched;
+        const orderedPool = reviewScope
+          ? fetched
+          : order === 'LATEST'
+          ? [...fetched].sort((a, b) => b.createdAt - a.createdAt)
+          : fetched;
 
         wordsRef.current = orderedPool;
         setTotalCount(orderedPool.length);
@@ -155,7 +162,7 @@ export function useStudySession({
           ? orderedPool.find((w) => w.id === initialWordId) ?? null
           : null;
 
-        if (order === 'LATEST') {
+        if (order === 'LATEST' || reviewScope) {
           first = matchedInitial ?? orderedPool[0];
           const remaining = orderedPool.filter((w) => w.id !== first?.id);
           latestCursorRef.current = 1;
@@ -185,7 +192,7 @@ export function useStudySession({
       }
       ttsService.stop();
     };
-  }, [wordRepository, articleRepository, ttsService, filter, order, folderId, articleId, initialWordId]);
+  }, [wordRepository, articleRepository, ttsService, filter, order, folderId, articleId, reviewScope, initialWordId]);
 
   // Auto-TTS: 일반 모드에서 새 카드 등장 시 자동 발음 재생
   useEffect(() => {

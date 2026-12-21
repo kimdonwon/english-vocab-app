@@ -19,6 +19,7 @@ import { useSafeBottomOffset } from '../../design-system/tokens/safeArea';
 import { cardShadow, radius, spacing } from '../../design-system/tokens/spacing';
 import { typography } from '../../design-system/tokens/typography';
 import {
+  ReviewScope,
   SessionHistoryItem,
   StudyFilter,
   StudyMode,
@@ -41,8 +42,21 @@ export interface StudyScreenProps {
   folderId?: string;
   folderName?: string;
   articleId?: string;
+  reviewScope?: ReviewScope;
   initialWordId?: string;
   onClose: () => void;
+}
+
+function formatLastReviewedLabel(lastReviewedAt: number | null): string | undefined {
+  if (!lastReviewedAt) return undefined;
+  const now = new Date();
+  const prev = new Date(lastReviewedAt);
+  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startPrev = new Date(prev.getFullYear(), prev.getMonth(), prev.getDate()).getTime();
+  const diffDays = Math.max(0, Math.round((startToday - startPrev) / (24 * 60 * 60 * 1000)));
+  if (diffDays === 0) return '오늘 학습';
+  if (diffDays === 1) return '어제';
+  return `${diffDays}일 전`;
 }
 
 export function StudyScreen({
@@ -56,6 +70,7 @@ export function StudyScreen({
   folderId,
   folderName,
   articleId,
+  reviewScope,
   initialWordId,
   onClose,
 }: StudyScreenProps) {
@@ -94,6 +109,7 @@ export function StudyScreen({
     order,
     folderId,
     articleId,
+    reviewScope,
     initialWordId,
   });
 
@@ -114,8 +130,12 @@ export function StudyScreen({
     return (
       <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
         <EmptyState
-          title="학습할 단어가 없습니다"
-          description="선택한 조건에 해당하는 단어가 없습니다. 새 단어를 추가하거나 다른 폴더/필터를 선택해 보세요."
+          title={reviewScope ? '복습할 단어가 없습니다' : '학습할 단어가 없습니다'}
+          description={
+            reviewScope
+              ? '아직 해당 조건에 맞는 학습 완료 단어가 없습니다. 먼저 일반 학습으로 단어를 외워보거나 다른 복습 범위를 선택해 보세요.'
+              : '선택한 조건에 해당하는 단어가 없습니다. 새 단어를 추가하거나 다른 폴더/필터를 선택해 보세요.'
+          }
           actionLabel="돌아가기"
           onAction={onClose}
         />
@@ -209,7 +229,7 @@ export function StudyScreen({
           ) : null}
           <Text style={[typography.monoNumber, { color: colors.textSecondary }]}>
             {String(cardSerial).padStart(3, '0')} / {totalCount.toLocaleString()}
-            {order === 'LATEST' ? ' · LATEST' : ''}
+            {!reviewScope && order === 'LATEST' ? ' · LATEST' : ''}
           </Text>
         </View>
 
@@ -290,6 +310,7 @@ export function StudyScreen({
               onRevealEnd={() => setRevealed(false)}
               onSpeakWord={speakWord}
               onSpeakExample={speakExample}
+              metaTag={reviewScope ? formatLastReviewedLabel(currentWord.lastReviewedAt) : undefined}
               cardNumber={cardSerial}
               reviewCount={currentWord.reviewCount}
               lapseCount={currentWord.lapseCount}
@@ -310,6 +331,7 @@ export function StudyScreen({
                 clozeSentence={nextCloze}
                 isFlipped={false}
                 onFlip={() => {}}
+                metaTag={reviewScope ? formatLastReviewedLabel(nextWord.lastReviewedAt) : undefined}
                 cardNumber={cardSerial + 1}
                 reviewCount={nextWord.reviewCount}
                 lapseCount={nextWord.lapseCount}

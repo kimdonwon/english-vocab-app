@@ -1,5 +1,5 @@
 import { Card, createEmptyCard, fsrs, Rating, State } from 'ts-fsrs';
-import type { FsrsState, StarLevel, StudyFilter, Word } from '../models/Word';
+import type { FsrsState, ReviewScope, StarLevel, StudyFilter, Word } from '../models/Word';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PURE_RANDOM_RATIO = 0.25;
@@ -446,6 +446,127 @@ export function maskWordInExample(
   return { masked: trimmedExample, didMask: false };
 }
 
+export const DEFAULT_RECENT_REVIEW_DAYS = 3;
+
+export interface ReviewCounts {
+  totalReviewed: number;
+  dueCount: number;
+  recentCount: number;
+  oldestCount: number;
+}
+
+export function isWordReviewed(word: Word): boolean {
+  return word.lastReviewedAt !== null || word.reviewCount > 0 || word.fsrsState !== 0;
+}
+
+export function isWordDueForReview(word: Word, now: number = Date.now()): boolean {
+  if ((word.reviewCount === 0 && word.lapseCount > 0) || word.fsrsState === 3) {
+    return true;
+  }
+  return word.nextReviewAt !== null && word.nextReviewAt <= now;
+}
+
+/**
+ * 복습 전용 모드용 카운트 집계 (새 단어는 제외).
+ */
+export function getReviewCounts(
+  words: Word[],
+  now: number = Date.now(),
+  recentDays: number = DEFAULT_RECENT_REVIEW_DAYS
+): ReviewCounts {
+  const recentCutoff = now - recentDays * DAY_MS;
+  let totalReviewed = 0;
+  let dueCount = 0;
+  let recentCount = 0;
+
+  for (const w of words) {
+    const due = isWordDueForReview(w, now);
+    if (due) {
+      dueCount += 1;
+    }
+    if (isWordReviewed(w)) {
+      totalReviewed += 1;
+      if (w.lastReviewedAt !== null && w.lastReviewedAt >= recentCutoff) {
+        recentCount += 1;
+      }
+    }
+  }
+
+  return {
+    totalReviewed,
+    dueCount,
+    recentCount,
+    oldestCount: totalReviewed,
+  };
+}
+
+/**
+ * 새 단어를 제외하고 이미 학습한 단어만으로 복습 큐를 구성한다.
+ * - DUE: 망각 임박(nextReviewAt <= now) 및 오답/재학습 단어 (인출 확률 R 낮은 순)
+ * - OLDEST: 한 번 이상 본 모든 단어 (가장 오래 안 본 순)
+ * - RECENT: 최근 N일(기본 3일) 내 학습한 단어 (가장 최근 학습 순)
+ * - SMART: 1순위 DUE → 2순위 RECENT → 3순위 OLDEST (중복 제거)
+ */
+export function buildReviewQueue(
+  words: Word[],
+  scope: ReviewScope,
+  now: number = Date.now(),
+  recentDays: number = DEFAULT_RECENT_REVIEW_DAYS
+): Word[] {
+  const reviewedWords = words.filter((w) => isWordReviewed(w) || isWordDueForReview(w, now));
+  if (reviewedWords.length === 0) {
+    return [];
+  }
+
+  const dueSorted = reviewedWords
+    .filter((w) => isWordDueForReview(w, now))
+    .sort((a, b) => {
+      const aRelearn = (a.reviewCount === 0 && a.lapseCount > 0) || a.fsrsState === 3 ? 0 : 1;
+      const bRelearn = (b.reviewCount === 0 && b.lapseCount > 0) || b.fsrsState === 3 ? 0 : 1;
+      if (aRelearn !== bRelearn) return aRelearn - bRelearn;
+      const rDiff = getRetrievability(a, now) - getRetrievability(b, now);
+      if (Math.abs(rDiff) > 0.0001) return rDiff;
+      return (a.nextReviewAt ?? 0) - (b.nextReviewAt ?? 0);
+    });
+
+  if (scope === 'DUE') {
+    return dueSorted;
+  }
+
+  const recentCutoff = now - recentDays * DAY_MS;
+  const recentSorted = reviewedWords
+    .filter((w) => w.lastReviewedAt !== null && w.lastReviewedAt >= recentCutoff)
+    .sort((a, b) => (b.lastReviewedAt ?? 0) - (a.lastReviewedAt ?? 0));
+
+  if (scope === 'RECENT') {
+    return recentSorted;
+  }
+
+  const oldestSorted = [...reviewedWords].sort(
+    (a, b) => (a.lastReviewedAt ?? 0) - (b.lastReviewedAt ?? 0)
+  );
+
+  if (scope === 'OLDEST') {
+    return oldestSorted;
+  }
+
+  // SMART: 1순위 DUE → 2순위 RECENT → 3순위 OLDEST
+  const seen = new Set<string>();
+  const combined: Word[] = [];
+  const pushUnique = (list: Word[]) => {
+    for (const w of list) {
+      if (!seen.has(w.id)) {
+        seen.add(w.id);
+        combined.push(w);
+      }
+    }
+  };
+  pushUnique(dueSorted);
+  pushUnique(recentSorted);
+  pushUnique(oldestSorted);
+  return combined;
+}
+
 export const WordScheduler = {
   seedFsrsFromCounts,
   getRetrievability,
@@ -454,4 +575,8 @@ export const WordScheduler = {
   calculateWordWeight,
   pickNextWord,
   maskWordInExample,
+  isWordReviewed,
+  isWordDueForReview,
+  getReviewCounts,
+  buildReviewQueue,
 };

@@ -41,6 +41,8 @@ export type StudyMode = 'NORMAL' | 'MEANING_FIRST' | 'CLOZE';
 
 export type StudyOrder = 'WEIGHTED_RANDOM' | 'LATEST';
 
+export type ReviewScope = 'SMART' | 'DUE' | 'OLDEST' | 'RECENT';
+
 export type DailyGoalOption = 10 | 20 | 30 | 50;
 
 export interface SessionHistoryItem {

@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React from 'react';
-import { StudyFilter, StudyMode, StudyOrder } from '../domain/models/Word';
+import { ReviewScope, StudyFilter, StudyMode, StudyOrder } from '../domain/models/Word';
 import { StudyScreen } from '../features/study/StudyScreen';
 import { useAppServices } from './_layout';
 
@@ -28,6 +28,14 @@ function parseOrder(raw?: string | string[]): StudyOrder {
   return 'WEIGHTED_RANDOM';
 }
 
+function parseReviewScope(raw?: string | string[]): ReviewScope | undefined {
+  const val = Array.isArray(raw) ? raw[0] : raw;
+  if (val === 'SMART' || val === 'DUE' || val === 'OLDEST' || val === 'RECENT') {
+    return val;
+  }
+  return undefined;
+}
+
 export default function StudyRoute() {
   const router = useRouter();
   const params = useLocalSearchParams<{
@@ -37,6 +45,7 @@ export default function StudyRoute() {
     folderId?: string;
     folderName?: string;
     articleId?: string;
+    reviewScope?: string;
     initialWordId?: string;
   }>();
   const { wordRepository, articleRepository, ttsService, settingsService } = useAppServices();
@@ -49,6 +58,7 @@ export default function StudyRoute() {
     ? params.folderName[0]
     : params.folderName;
   const articleId = Array.isArray(params.articleId) ? params.articleId[0] : params.articleId;
+  const reviewScope = parseReviewScope(params.reviewScope);
   const initialWordId = Array.isArray(params.initialWordId)
     ? params.initialWordId[0]
     : params.initialWordId;
@@ -65,6 +75,7 @@ export default function StudyRoute() {
       folderId={folderId}
       folderName={folderName}
       articleId={articleId}
+      reviewScope={reviewScope}
       initialWordId={initialWordId}
       onClose={() => router.back()}
     />

@@ -13,10 +13,11 @@ import {
   spacing,
 } from '../../design-system/tokens/spacing';
 import { getDynamicWordFontSize, typography } from '../../design-system/tokens/typography';
-import { StudyFilter, StudyMode, StudyOrder } from '../../domain/models/Word';
+import { ReviewScope, StudyFilter, StudyMode, StudyOrder } from '../../domain/models/Word';
 import { FolderRepository } from '../../domain/ports/FolderRepository';
 import { SettingsService } from '../../domain/ports/SettingsService';
 import { WordRepository } from '../../domain/ports/WordRepository';
+import { ReviewSheet } from './ReviewSheet';
 import { useHomeStats } from './useHomeStats';
 
 export interface HomeScreenProps {
@@ -29,6 +30,7 @@ export interface HomeScreenProps {
     order: StudyOrder,
     initialWordId?: string
   ) => void;
+  onStartReview: (scope: ReviewScope, mode: StudyMode) => void;
   onStartRush: (filter: StudyFilter) => void;
   onAddWord: () => void;
 }
@@ -68,6 +70,7 @@ export function HomeScreen({
   folderRepository,
   settingsService,
   onStartStudy,
+  onStartReview,
   onStartRush,
   onAddWord,
 }: HomeScreenProps) {
@@ -77,6 +80,7 @@ export function HomeScreen({
     stats,
     dueCount,
     longTermCount,
+    reviewCounts,
     previewWords,
     bestRushScore,
     dailyProgress,
@@ -86,6 +90,7 @@ export function HomeScreen({
 
   const [selectedFilter, setSelectedFilter] = useState<StudyFilter>('ALL_RANDOM');
   const [selectedMode, setSelectedMode] = useState<StudyMode>('NORMAL');
+  const [reviewSheetOpen, setReviewSheetOpen] = useState(false);
   const dateTag = useMemo(() => formatEditorialDate(), []);
 
   const progressRatio = Math.min(
@@ -182,17 +187,34 @@ export function HomeScreen({
               </Text>
 
               {goalReached ? (
-                <View style={[styles.statusChip, { backgroundColor: colors.successSoft }]}>
+                <Pressable
+                  onPress={() => setReviewSheetOpen(true)}
+                  hitSlop={8}
+                  style={({ pressed }) => [
+                    styles.statusChip,
+                    { backgroundColor: colors.successSoft, opacity: pressed ? 0.72 : 1 },
+                  ]}
+                >
                   <Ionicons name="checkmark-circle" size={13} color={colors.success} />
-                  <Text style={[typography.monoMeta, { color: colors.success }]}>GOAL CLEAR</Text>
-                </View>
+                  <Text style={[typography.monoMeta, { color: colors.success }]}>
+                    GOAL CLEAR · 복습
+                  </Text>
+                </Pressable>
               ) : dueCount > 0 ? (
-                <View style={[styles.statusChip, { backgroundColor: colors.dangerSoft }]}>
+                <Pressable
+                  onPress={() => setReviewSheetOpen(true)}
+                  hitSlop={8}
+                  style={({ pressed }) => [
+                    styles.statusChip,
+                    { backgroundColor: colors.dangerSoft, opacity: pressed ? 0.72 : 1 },
+                  ]}
+                >
                   <View style={[styles.pulseDot, { backgroundColor: colors.danger }]} />
                   <Text style={[typography.caption, { color: colors.danger, fontWeight: '700' }]}>
                     망각 임박 {dueCount}
                   </Text>
-                </View>
+                  <Ionicons name="chevron-forward" size={12} color={colors.danger} />
+                </Pressable>
               ) : (
                 <Text style={[typography.monoMeta, { color: colors.textTertiary }]}>
                   {progressPercent}%
@@ -226,12 +248,32 @@ export function HomeScreen({
             />
 
             <View style={[styles.pulseMetaFooter, { borderTopColor: colors.border }]}>
-              <Text style={[typography.monoMeta, { color: colors.textTertiary, fontSize: 10 }]}>
-                LONG-TERM (21D+)
-              </Text>
-              <Text style={[typography.monoNumber, { color: colors.success, fontSize: 12 }]}>
-                {longTermCount.toLocaleString()} / {stats.total.toLocaleString()}
-              </Text>
+              <View style={styles.longTermGroup}>
+                <Text style={[typography.monoMeta, { color: colors.textTertiary, fontSize: 10 }]}>
+                  LONG-TERM (21D+)
+                </Text>
+                <Text style={[typography.monoNumber, { color: colors.success, fontSize: 12 }]}>
+                  {longTermCount.toLocaleString()} / {stats.total.toLocaleString()}
+                </Text>
+              </View>
+
+              <Pressable
+                onPress={() => setReviewSheetOpen(true)}
+                hitSlop={8}
+                style={({ pressed }) => [
+                  styles.reviewPillBtn,
+                  {
+                    backgroundColor: colors.accentSoft,
+                    borderColor: colors.accent,
+                    opacity: pressed ? 0.72 : 1,
+                  },
+                ]}
+              >
+                <Ionicons name="repeat" size={12} color={colors.accent} />
+                <Text style={[typography.caption, { color: colors.accent, fontWeight: '700' }]}>
+                  복습 전용
+                </Text>
+              </Pressable>
             </View>
           </View>
 
@@ -407,7 +449,7 @@ export function HomeScreen({
                 </View>
               </View>
               <Text numberOfLines={1} style={[typography.caption, { color: colors.textSecondary }]}>
-                5초 2지선다 스와이프 · 맞는 뜻 고르기
+                7초 2지선다 스와이프 · 맞는 뜻 고르기
               </Text>
             </View>
             <View style={styles.rushRight}>
@@ -480,6 +522,14 @@ export function HomeScreen({
           </View>
         </View>
       </ScrollView>
+
+      <ReviewSheet
+        visible={reviewSheetOpen}
+        counts={reviewCounts}
+        initialMode={selectedMode}
+        onClose={() => setReviewSheetOpen(false)}
+        onStartReview={onStartReview}
+      />
     </SafeAreaView>
   );
 }
@@ -565,6 +615,21 @@ const styles = StyleSheet.create({
     paddingTop: spacing.sm,
     marginTop: 2,
     borderTopWidth: 1,
+    gap: spacing.sm,
+  },
+  longTermGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  reviewPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 4,
+    borderRadius: radius.full,
+    borderWidth: 1,
   },
   ticketSection: {
     gap: 0,
