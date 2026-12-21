@@ -2,10 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Linking,
-  Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,11 +11,11 @@ import {
   View,
 } from 'react-native';
 import { AudioPulseButton } from '../../design-system/components/AudioPulseButton';
+import { BottomSheetModal } from '../../design-system/components/BottomSheetModal';
 import { Button } from '../../design-system/components/Button';
 import { MemorySignalBars } from '../../design-system/components/MemorySignalBars';
 import { StarRating } from '../../design-system/components/StarRating';
 import { useThemeColors } from '../../design-system/tokens/colors';
-import { useSafeBottomOffset } from '../../design-system/tokens/safeArea';
 import { radius, spacing } from '../../design-system/tokens/spacing';
 import { typography } from '../../design-system/tokens/typography';
 import { Folder, StarLevel } from '../../domain/models/Word';
@@ -53,7 +50,6 @@ export function WordLookupSheet({
   onSaveNewWord,
 }: WordLookupSheetProps) {
   const colors = useThemeColors();
-  const bottomOffset = useSafeBottomOffset(12);
 
   const [wordInput, setWordInput] = useState('');
   const [meaningInput, setMeaningInput] = useState('');
@@ -110,30 +106,7 @@ export function WordLookupSheet({
   const existing = target.matchedWord;
 
   return (
-    <Modal
-      visible={Boolean(target)}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-    >
-      <KeyboardAvoidingView
-        style={styles.backdrop}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <Pressable style={styles.dismissArea} onPress={onClose} />
-
-        <View
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
-              paddingBottom: bottomOffset,
-            },
-          ]}
-        >
-          <View style={[styles.handle, { backgroundColor: colors.border }]} />
-
+    <BottomSheetModal visible={Boolean(target)} onClose={onClose} maxHeightRatio="82%">
           {existing ? (
             /* 케이스 A: 이미 등록된 단어 (중복 방지 + 내 뜻 & FSRS 강도 표시) */
             <ScrollView
@@ -409,9 +382,7 @@ export function WordLookupSheet({
               />
             </ScrollView>
           )}
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+    </BottomSheetModal>
   );
 }
 

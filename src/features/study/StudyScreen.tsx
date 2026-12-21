@@ -3,13 +3,13 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  Modal,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { BottomSheetModal } from '../../design-system/components/BottomSheetModal';
 import { EmptyState } from '../../design-system/components/EmptyState';
 import { FlashcardView } from '../../design-system/components/FlashcardView';
 import { StarRating } from '../../design-system/components/StarRating';
@@ -424,54 +424,35 @@ export function StudyScreen({
       </View>
 
       {/* 세션 학습 기록 바텀 시트 */}
-      <Modal
+      <BottomSheetModal
         visible={historyOpen}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setHistoryOpen(false)}
+        onClose={() => setHistoryOpen(false)}
+        maxHeightRatio="75%"
       >
-        <View style={styles.modalBackdrop}>
-          <Pressable
-            style={styles.backdropDismiss}
-            onPress={() => setHistoryOpen(false)}
-          />
-          <View
-            style={[
-              styles.sheetContainer,
-              {
-                backgroundColor: colors.background,
-                borderColor: colors.border,
-                paddingBottom: bottomOffset + 12,
-              },
-            ]}
-          >
-            <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />
-            <View style={styles.sheetHeader}>
-              <Text style={[typography.titleMedium, { color: colors.textPrimary }]}>
-                세션 학습 기록 ({sessionHistory.length})
-              </Text>
-              <Pressable onPress={() => setHistoryOpen(false)} hitSlop={12}>
-                <Ionicons name="close" size={22} color={colors.textSecondary} />
-              </Pressable>
-            </View>
-
-            {sessionHistory.length === 0 ? (
-              <View style={styles.emptyHistory}>
-                <Text style={[typography.body, { color: colors.textSecondary }]}>
-                  아직 넘긴 단어가 없습니다. 카드를 좌우로 스와이프해 학습을 시작해 보세요!
-                </Text>
-              </View>
-            ) : (
-              <FlatList
-                data={sessionHistory}
-                keyExtractor={(item) => item.wordId}
-                renderItem={renderHistoryItem}
-                contentContainerStyle={styles.historyList}
-              />
-            )}
-          </View>
+        <View style={styles.sheetHeader}>
+          <Text style={[typography.titleMedium, { color: colors.textPrimary }]}>
+            세션 학습 기록 ({sessionHistory.length})
+          </Text>
+          <Pressable onPress={() => setHistoryOpen(false)} hitSlop={12}>
+            <Ionicons name="close" size={22} color={colors.textSecondary} />
+          </Pressable>
         </View>
-      </Modal>
+
+        {sessionHistory.length === 0 ? (
+          <View style={styles.emptyHistory}>
+            <Text style={[typography.body, { color: colors.textSecondary }]}>
+              아직 넘긴 단어가 없습니다. 카드를 좌우로 스와이프해 학습을 시작해 보세요!
+            </Text>
+          </View>
+        ) : (
+          <FlatList
+            data={sessionHistory}
+            keyExtractor={(item) => item.wordId}
+            renderItem={renderHistoryItem}
+            contentContainerStyle={styles.historyList}
+          />
+        )}
+      </BottomSheetModal>
     </SafeAreaView>
   );
 }

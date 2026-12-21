@@ -1,16 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useState } from 'react';
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { BottomSheetModal } from '../../design-system/components/BottomSheetModal';
 import { Button } from '../../design-system/components/Button';
 import { useThemeColors } from '../../design-system/tokens/colors';
-import { useSafeBottomOffset } from '../../design-system/tokens/safeArea';
 import { radius, spacing } from '../../design-system/tokens/spacing';
 import { typography } from '../../design-system/tokens/typography';
 import { ReviewScope, StudyMode } from '../../domain/models/Word';
@@ -75,7 +74,6 @@ export function ReviewSheet({
   onStartReview,
 }: ReviewSheetProps) {
   const colors = useThemeColors();
-  const bottomOffset = useSafeBottomOffset(12);
   const [selectedScope, setSelectedScope] = useState<ReviewScope>('SMART');
   const [selectedMode, setSelectedMode] = useState<StudyMode>(initialMode);
 
@@ -95,31 +93,11 @@ export function ReviewSheet({
   const activeCount = getCountForScope(selectedScope);
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-    >
-      <View style={styles.backdrop}>
-        <Pressable style={styles.dismissArea} onPress={onClose} />
-
-        <View
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
-              paddingBottom: bottomOffset,
-            },
-          ]}
-        >
-          <View style={[styles.handle, { backgroundColor: colors.border }]} />
-
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.sheetContent}
-          >
+    <BottomSheetModal visible={visible} onClose={onClose} maxHeightRatio="86%">
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.sheetContent}
+      >
             <View style={styles.headerRow}>
               <View style={styles.headerTextWrap}>
                 <Text style={[typography.monoMeta, { color: colors.accent, fontSize: 10 }]}>
@@ -281,10 +259,8 @@ export function ReviewSheet({
               }}
               fullWidth
             />
-          </ScrollView>
-        </View>
-      </View>
-    </Modal>
+      </ScrollView>
+    </BottomSheetModal>
   );
 }
 

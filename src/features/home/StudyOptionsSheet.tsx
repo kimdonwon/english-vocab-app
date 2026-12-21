@@ -1,16 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { BottomSheetModal } from '../../design-system/components/BottomSheetModal';
 import { Button } from '../../design-system/components/Button';
 import { useThemeColors } from '../../design-system/tokens/colors';
-import { useSafeBottomOffset } from '../../design-system/tokens/safeArea';
 import { radius, spacing } from '../../design-system/tokens/spacing';
 import { typography } from '../../design-system/tokens/typography';
 import { StudyFilter, StudyMode, StudyOrder, WordStats } from '../../domain/models/Word';
@@ -50,7 +49,6 @@ export function StudyOptionsSheet({
   onClose,
 }: StudyOptionsSheetProps) {
   const colors = useThemeColors();
-  const bottomOffset = useSafeBottomOffset(12);
 
   const filterOptions: { filter: StudyFilter; label: string; count: number }[] = [
     { filter: 'ALL_RANDOM', label: '전체', count: stats.total },
@@ -60,31 +58,11 @@ export function StudyOptionsSheet({
   ];
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-    >
-      <View style={styles.backdrop}>
-        <Pressable style={styles.dismissArea} onPress={onClose} />
-
-        <View
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: colors.surface,
-              borderTopColor: colors.border,
-              paddingBottom: bottomOffset,
-            },
-          ]}
-        >
-          <View style={[styles.handle, { backgroundColor: colors.border }]} />
-
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.sheetContent}
-          >
+    <BottomSheetModal visible={visible} onClose={onClose} maxHeightRatio="85%">
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.sheetContent}
+      >
             <View style={styles.headerRow}>
               <Text style={[typography.titleMedium, { color: colors.textPrimary }]}>
                 학습 조정
@@ -242,10 +220,8 @@ export function StudyOptionsSheet({
             </View>
 
             <Button label="완료" onPress={onClose} fullWidth />
-          </ScrollView>
-        </View>
-      </View>
-    </Modal>
+      </ScrollView>
+    </BottomSheetModal>
   );
 }
 
