@@ -388,6 +388,22 @@ export class WebWordRepository implements WordRepository {
     }
   }
 
+  async moveUnassignedToFolder(folderId: string): Promise<number> {
+    const now = Date.now();
+    let moved = 0;
+    this.words = this.words.map((w) => {
+      if (!w.folderId) {
+        moved += 1;
+        return { ...w, folderId, updatedAt: now };
+      }
+      return w;
+    });
+    if (moved > 0) {
+      this.persistWords();
+    }
+    return moved;
+  }
+
   async recordReview(
     id: string,
     reviewCount: number,

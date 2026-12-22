@@ -30,6 +30,7 @@ import { FolderWithCount, StarLevel, Word } from '../../domain/models/Word';
 import { FolderRepository } from '../../domain/ports/FolderRepository';
 import { TtsService } from '../../domain/ports/TtsService';
 import { UNASSIGNED_FOLDER_FILTER, WordRepository } from '../../domain/ports/WordRepository';
+import { MoveToFolderSheet } from './MoveToFolderSheet';
 
 export interface VocabScreenProps {
   wordRepository: WordRepository;
@@ -76,6 +77,8 @@ export function VocabScreen({
   const [words, setWords] = useState<Word[]>([]);
   const [totalWords, setTotalWords] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [moveTargetWord, setMoveTargetWord] = useState<Word | null>(null);
+  const [bulkMoveUnassignedOpen, setBulkMoveUnassignedOpen] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -176,6 +179,53 @@ export function VocabScreen({
     [wordRepository, loadData]
   );
 
+  const handleMoveWord = useCallback(
+    async (folderId: string | null) => {
+      if (!moveTargetWord) return;
+      await wordRepository.moveToFolder(moveTargetWord.id, folderId);
+      setMoveTargetWord(null);
+      await loadData();
+    },
+    [moveTargetWord, wordRepository, loadData]
+  );
+
+  const handleCreateAndMoveWord = useCallback(
+    async (folderName: string) => {
+      if (!moveTargetWord) return;
+      const created = await folderRepository.create(folderName);
+      await wordRepository.moveToFolder(moveTargetWord.id, created.id);
+      setMoveTargetWord(null);
+      await loadData();
+    },
+    [moveTargetWord, folderRepository, wordRepository, loadData]
+  );
+
+  const handleMoveAllUnassigned = useCallback(
+    async (folderId: string | null) => {
+      if (!folderId) return;
+      await wordRepository.moveUnassignedToFolder(folderId);
+      setBulkMoveUnassignedOpen(false);
+      if (folderFilter === UNASSIGNED_FOLDER_FILTER) {
+        setFolderFilter(undefined);
+      }
+      await loadData();
+    },
+    [wordRepository, folderFilter, loadData]
+  );
+
+  const handleCreateAndMoveAllUnassigned = useCallback(
+    async (folderName: string) => {
+      const created = await folderRepository.create(folderName);
+      await wordRepository.moveUnassignedToFolder(created.id);
+      setBulkMoveUnassignedOpen(false);
+      if (folderFilter === UNASSIGNED_FOLDER_FILTER) {
+        setFolderFilter(undefined);
+      }
+      await loadData();
+    },
+    [folderRepository, wordRepository, folderFilter, loadData]
+  );
+
   const spineColors = [colors.primary, colors.textSecondary, colors.success, colors.accent];
 
   const gridFolders: (FolderWithCount & { isUnassigned?: boolean })[] = [
@@ -239,7 +289,16 @@ export function VocabScreen({
                 <Ionicons name="ellipsis-horizontal" size={16} color={colors.textTertiary} />
               </Pressable>
             ) : (
-              <View style={styles.menuBtn} />
+              <Pressable
+                onPress={(e) => {
+                  e.stopPropagation();
+                  setBulkMoveUnassignedOpen(true);
+                }}
+                hitSlop={10}
+                style={styles.menuBtn}
+              >
+                <Ionicons name="ellipsis-horizontal" size={16} color={colors.accent} />
+              </Pressable>
             )}
           </View>
 
@@ -287,11 +346,20 @@ export function VocabScreen({
     return colors.starInactive;
   };
 
+  const folderNameById = React.useMemo(() => {
+    const map = new Map<string, string>();
+    for (const f of folders) {
+      map.set(f.id, f.name);
+    }
+    return map;
+  }, [folders]);
+
   const renderWordRow = useCallback(
     ({ item }: { item: Word }) => {
       const isUrgent = item.star === 3 || item.lapseCount >= 3;
       const isMastered =
         item.fsrsStability >= 21 || (item.fsrsState === 0 && item.reviewCount >= 4);
+      const folderLabel = item.folderId ? folderNameById.get(item.folderId) ?? '미분류' : '미분류';
       return (
         <Pressable
           onPress={() => onEditWord(item.id)}
@@ -330,6 +398,12 @@ export function VocabScreen({
               <Text style={[typography.monoMeta, { color: colors.textTertiary, fontSize: 10 }]}>
                 REV {item.reviewCount}
               </Text>
+              <Text
+                numberOfLines={1}
+                style={[typography.monoMeta, { color: colors.textSecondary, fontSize: 10, flexShrink: 1 }]}
+              >
+                {folderLabel}
+              </Text>
               <StarRating
                 value={item.star}
                 onChange={(next) => handleStarChange(item, next)}
@@ -348,22 +422,32 @@ export function VocabScreen({
               style={[styles.circleAction, { backgroundColor: colors.surfaceMuted }]}
             >
               <Ionicons name="volume-high-outline" size={16} color={colors.textSecondary} />
-          </Pressable>
-          <Pressable
-            onPress={(e) => {
-              e.stopPropagation();
-              handleDeleteWord(item);
-            }}
-            hitSlop={8}
-            style={[styles.circleAction, { backgroundColor: colors.dangerSoft }]}
-          >
-            <Ionicons name="trash-outline" size={15} color={colors.danger} />
-          </Pressable>
-        </View>
-      </Pressable>
+            </Pressable>
+            <Pressable
+              onPress={(e) => {
+                e.stopPropagation();
+                setMoveTargetWord(item);
+              }}
+              hitSlop={8}
+              style={[styles.circleAction, { backgroundColor: colors.surfaceMuted }]}
+            >
+              <Ionicons name="folder-outline" size={15} color={colors.textSecondary} />
+            </Pressable>
+            <Pressable
+              onPress={(e) => {
+                e.stopPropagation();
+                handleDeleteWord(item);
+              }}
+              hitSlop={8}
+              style={[styles.circleAction, { backgroundColor: colors.dangerSoft }]}
+            >
+              <Ionicons name="trash-outline" size={15} color={colors.danger} />
+            </Pressable>
+          </View>
+        </Pressable>
       );
     },
-    [colors, handleDeleteWord, handleStarChange, onEditWord, ttsService]
+    [colors, folderNameById, handleDeleteWord, handleStarChange, onEditWord, ttsService]
   );
 
   const listBottomPadding = DOCK_CLEARANCE + bottomOffset;
@@ -510,6 +594,45 @@ export function VocabScreen({
                     </Pressable>
                   );
                 })}
+                {unassignedCount > 0 ? (
+                  <Pressable
+                    onPress={() =>
+                      setFolderFilter(
+                        folderFilter === UNASSIGNED_FOLDER_FILTER
+                          ? undefined
+                          : UNASSIGNED_FOLDER_FILTER
+                      )
+                    }
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor:
+                          folderFilter === UNASSIGNED_FOLDER_FILTER
+                            ? colors.accent
+                            : colors.surface,
+                        borderColor:
+                          folderFilter === UNASSIGNED_FOLDER_FILTER
+                            ? colors.accent
+                            : colors.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        typography.caption,
+                        {
+                          color:
+                            folderFilter === UNASSIGNED_FOLDER_FILTER
+                              ? '#FFFDF9'
+                              : colors.textSecondary,
+                          fontWeight: '600',
+                        },
+                      ]}
+                    >
+                      미분류 ({unassignedCount.toLocaleString()})
+                    </Text>
+                  </Pressable>
+                ) : null}
                 {folders.map((f) => {
                   const active = folderFilter === f.id;
                   return (
@@ -536,6 +659,32 @@ export function VocabScreen({
                   );
                 })}
               </ScrollView>
+
+              {folderFilter === UNASSIGNED_FOLDER_FILTER && unassignedCount > 0 ? (
+                <Pressable
+                  onPress={() => setBulkMoveUnassignedOpen(true)}
+                  style={({ pressed }) => [
+                    styles.bulkMoveBar,
+                    {
+                      backgroundColor: colors.accentSoft,
+                      borderColor: colors.accent,
+                      opacity: pressed ? 0.8 : 1,
+                    },
+                  ]}
+                >
+                  <Ionicons name="folder-open-outline" size={16} color={colors.accent} />
+                  <Text
+                    style={[
+                      typography.caption,
+                      styles.flexOne,
+                      { color: colors.accent, fontWeight: '700' },
+                    ]}
+                  >
+                    미분류 {unassignedCount.toLocaleString()}개 통째로 폴더에 옮기기
+                  </Text>
+                  <Ionicons name="chevron-forward" size={15} color={colors.accent} />
+                </Pressable>
+              ) : null}
             </View>
 
             {!loading && words.length === 0 ? (
@@ -650,6 +799,30 @@ export function VocabScreen({
           </View>
         </View>
       </Modal>
+
+      {/* 단일 단어 폴더 이동 시트 */}
+      <MoveToFolderSheet
+        visible={Boolean(moveTargetWord)}
+        title={moveTargetWord ? `"${moveTargetWord.word}" 폴더 이동` : '폴더 이동'}
+        subtitle="이동할 폴더를 선택하거나 새 폴더를 만들어 바로 넣을 수 있습니다."
+        folders={folders}
+        currentFolderId={moveTargetWord?.folderId ?? null}
+        allowUnassigned
+        onClose={() => setMoveTargetWord(null)}
+        onSelectFolder={handleMoveWord}
+        onCreateAndMove={handleCreateAndMoveWord}
+      />
+
+      {/* 미분류 단어 전체 이동 시트 */}
+      <MoveToFolderSheet
+        visible={bulkMoveUnassignedOpen}
+        title="미분류 단어 전체 이동"
+        subtitle={`미분류 단어 ${unassignedCount.toLocaleString()}개를 선택한 폴더로 한 번에 옮깁니다.`}
+        folders={folders}
+        onClose={() => setBulkMoveUnassignedOpen(false)}
+        onSelectFolder={handleMoveAllUnassigned}
+        onCreateAndMove={handleCreateAndMoveAllUnassigned}
+      />
     </SafeAreaView>
   );
 }
@@ -777,6 +950,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: 6,
     borderRadius: radius.full,
+    borderWidth: 1,
+  },
+  bulkMoveBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
+    borderRadius: radius.md,
     borderWidth: 1,
   },
   wordListContent: {

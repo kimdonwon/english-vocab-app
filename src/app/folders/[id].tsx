@@ -7,7 +7,7 @@ import { useAppServices } from '../_layout';
 export default function FolderDetailRoute() {
   const router = useRouter();
   const params = useLocalSearchParams<{ id?: string; name?: string }>();
-  const { wordRepository, ttsService } = useAppServices();
+  const { wordRepository, folderRepository, ttsService } = useAppServices();
 
   const folderId = (Array.isArray(params.id) ? params.id[0] : params.id) ?? '';
   const folderName =
@@ -16,6 +16,7 @@ export default function FolderDetailRoute() {
   return (
     <FolderDetailScreen
       wordRepository={wordRepository}
+      folderRepository={folderRepository}
       ttsService={ttsService}
       folderId={folderId}
       folderName={folderName}

@@ -41,6 +41,7 @@ export interface WordRepository {
   update(id: string, input: UpdateWordInput): Promise<Word>;
   updateStar(id: string, star: StarLevel): Promise<void>;
   moveToFolder(id: string, folderId: string | null): Promise<void>;
+  moveUnassignedToFolder(folderId: string): Promise<number>;
   recordReview(
     id: string,
     reviewCount: number,

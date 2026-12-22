@@ -276,6 +276,14 @@ export class SqliteWordRepository implements WordRepository {
     );
   }
 
+  async moveUnassignedToFolder(folderId: string): Promise<number> {
+    const result = await this.db.runAsync(
+      "UPDATE words SET folder_id = ?, updated_at = ? WHERE folder_id IS NULL OR folder_id = '';",
+      [folderId, Date.now()]
+    );
+    return result.changes ?? 0;
+  }
+
   async recordReview(
     id: string,
     reviewCount: number,

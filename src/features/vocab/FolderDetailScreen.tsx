@@ -19,12 +19,15 @@ import { useThemeColors } from '../../design-system/tokens/colors';
 import { useSafeBottomOffset } from '../../design-system/tokens/safeArea';
 import { cardShadow, radius, spacing } from '../../design-system/tokens/spacing';
 import { typography } from '../../design-system/tokens/typography';
-import { StarLevel, StudyMode, StudyOrder, Word } from '../../domain/models/Word';
+import { FolderWithCount, StarLevel, StudyMode, StudyOrder, Word } from '../../domain/models/Word';
+import { FolderRepository } from '../../domain/ports/FolderRepository';
 import { TtsService } from '../../domain/ports/TtsService';
-import { WordRepository } from '../../domain/ports/WordRepository';
+import { UNASSIGNED_FOLDER_FILTER, WordRepository } from '../../domain/ports/WordRepository';
+import { MoveToFolderSheet } from './MoveToFolderSheet';
 
 export interface FolderDetailScreenProps {
   wordRepository: WordRepository;
+  folderRepository: FolderRepository;
   ttsService: TtsService;
   folderId: string;
   folderName: string;
@@ -44,6 +47,7 @@ const MODE_LABELS: Record<StudyMode, string> = {
 
 export function FolderDetailScreen({
   wordRepository,
+  folderRepository,
   ttsService,
   folderId,
   folderName,
@@ -55,23 +59,33 @@ export function FolderDetailScreen({
 }: FolderDetailScreenProps) {
   const colors = useThemeColors();
   const bottomOffset = useSafeBottomOffset(6);
+  const isUnassignedFolder = folderId === UNASSIGNED_FOLDER_FILTER;
   const [query, setQuery] = useState('');
   const [words, setWords] = useState<Word[]>([]);
+  const [folders, setFolders] = useState<FolderWithCount[]>([]);
+  const [unassignedTotal, setUnassignedTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [studyMode, setStudyMode] = useState<StudyMode>('NORMAL');
   const [studyOrder, setStudyOrder] = useState<StudyOrder>('WEIGHTED_RANDOM');
   const [blindPeek, setBlindPeek] = useState(false);
   const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
+  const [moveTargetWord, setMoveTargetWord] = useState<Word | null>(null);
+  const [bulkMoveUnassignedOpen, setBulkMoveUnassignedOpen] = useState(false);
 
   const loadWords = useCallback(async () => {
     setLoading(true);
     try {
-      const list = await wordRepository.search(query, undefined, folderId);
+      const [list, folderRes] = await Promise.all([
+        wordRepository.search(query, undefined, folderId),
+        folderRepository.getAllWithCounts(),
+      ]);
       setWords(list);
+      setFolders(folderRes.folders);
+      setUnassignedTotal(folderRes.unassignedCount);
     } finally {
       setLoading(false);
     }
-  }, [wordRepository, query, folderId]);
+  }, [wordRepository, folderRepository, query, folderId]);
 
   useFocusEffect(
     useCallback(() => {
@@ -125,6 +139,47 @@ export function FolderDetailScreen({
       ]);
     },
     [wordRepository]
+  );
+
+  const handleMoveWord = useCallback(
+    async (nextFolderId: string | null) => {
+      if (!moveTargetWord) return;
+      await wordRepository.moveToFolder(moveTargetWord.id, nextFolderId);
+      setMoveTargetWord(null);
+      await loadWords();
+    },
+    [moveTargetWord, wordRepository, loadWords]
+  );
+
+  const handleCreateAndMoveWord = useCallback(
+    async (newFolderName: string) => {
+      if (!moveTargetWord) return;
+      const created = await folderRepository.create(newFolderName);
+      await wordRepository.moveToFolder(moveTargetWord.id, created.id);
+      setMoveTargetWord(null);
+      await loadWords();
+    },
+    [moveTargetWord, folderRepository, wordRepository, loadWords]
+  );
+
+  const handleMoveAllUnassigned = useCallback(
+    async (nextFolderId: string | null) => {
+      if (!nextFolderId) return;
+      await wordRepository.moveUnassignedToFolder(nextFolderId);
+      setBulkMoveUnassignedOpen(false);
+      await loadWords();
+    },
+    [wordRepository, loadWords]
+  );
+
+  const handleCreateAndMoveAllUnassigned = useCallback(
+    async (newFolderName: string) => {
+      const created = await folderRepository.create(newFolderName);
+      await wordRepository.moveUnassignedToFolder(created.id);
+      setBulkMoveUnassignedOpen(false);
+      await loadWords();
+    },
+    [folderRepository, wordRepository, loadWords]
   );
 
   const cycleMode = () => {
@@ -223,6 +278,17 @@ export function FolderDetailScreen({
                   <Text style={[typography.caption, { color: colors.textSecondary }]}>수정</Text>
                 </Pressable>
               ) : null}
+              <Pressable
+                onPress={(e) => {
+                  e.stopPropagation();
+                  setMoveTargetWord(item);
+                }}
+                hitSlop={8}
+                style={styles.deleteBtn}
+              >
+                <Ionicons name="folder-outline" size={13} color={colors.textSecondary} />
+                <Text style={[typography.caption, { color: colors.textSecondary }]}>이동</Text>
+              </Pressable>
               <Pressable
                 onPress={(e) => {
                   e.stopPropagation();
@@ -327,6 +393,32 @@ export function FolderDetailScreen({
           </Pressable>
         </View>
 
+        {isUnassignedFolder && unassignedTotal > 0 ? (
+          <Pressable
+            onPress={() => setBulkMoveUnassignedOpen(true)}
+            style={({ pressed }) => [
+              styles.bulkMoveBar,
+              {
+                backgroundColor: colors.accentSoft,
+                borderColor: colors.accent,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            <Ionicons name="folder-open-outline" size={16} color={colors.accent} />
+            <Text
+              style={[
+                typography.caption,
+                styles.flexOne,
+                { color: colors.accent, fontWeight: '700' },
+              ]}
+            >
+              미분류 {unassignedTotal.toLocaleString()}개 통째로 폴더에 옮기기
+            </Text>
+            <Ionicons name="chevron-forward" size={15} color={colors.accent} />
+          </Pressable>
+        ) : null}
+
         {/* 단어 목록 */}
         {!loading && words.length === 0 ? (
           <EmptyState
@@ -407,6 +499,30 @@ export function FolderDetailScreen({
           </View>
         </View>
       </View>
+
+      {/* 단일 단어 폴더 이동 시트 */}
+      <MoveToFolderSheet
+        visible={Boolean(moveTargetWord)}
+        title={moveTargetWord ? `"${moveTargetWord.word}" 폴더 이동` : '폴더 이동'}
+        subtitle="이동할 폴더를 선택하거나 새 폴더를 만들어 바로 넣을 수 있습니다."
+        folders={folders}
+        currentFolderId={moveTargetWord?.folderId ?? null}
+        allowUnassigned
+        onClose={() => setMoveTargetWord(null)}
+        onSelectFolder={handleMoveWord}
+        onCreateAndMove={handleCreateAndMoveWord}
+      />
+
+      {/* 미분류 단어 전체 이동 시트 */}
+      <MoveToFolderSheet
+        visible={bulkMoveUnassignedOpen}
+        title="미분류 단어 전체 이동"
+        subtitle={`미분류 단어 ${unassignedTotal.toLocaleString()}개를 선택한 폴더로 한 번에 옮깁니다.`}
+        folders={folders}
+        onClose={() => setBulkMoveUnassignedOpen(false)}
+        onSelectFolder={handleMoveAllUnassigned}
+        onCreateAndMove={handleCreateAndMoveAllUnassigned}
+      />
     </SafeAreaView>
   );
 }
@@ -473,6 +589,17 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: spacing.md,
     height: 42,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
+  bulkMoveBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginHorizontal: spacing.lg,
+    marginBottom: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
     borderRadius: radius.md,
     borderWidth: 1,
   },

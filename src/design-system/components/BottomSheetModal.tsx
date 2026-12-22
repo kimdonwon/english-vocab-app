@@ -126,6 +126,7 @@ export function BottomSheetModal({
       sheetIdRef.current = myId;
       closedByPopStateRef.current = false;
 
+      const openedHref = window.location.href;
       window.history.pushState({ __vocabSheetId: myId }, '');
       pushedHistoryRef.current = true;
 
@@ -141,16 +142,25 @@ export function BottomSheetModal({
 
       return () => {
         window.removeEventListener('popstate', handlePopState);
-        const currentState = window.history.state as { __vocabSheetId?: number } | null;
-        if (
-          pushedHistoryRef.current &&
-          !closedByPopStateRef.current &&
-          currentState?.__vocabSheetId === sheetIdRef.current
-        ) {
-          pushedHistoryRef.current = false;
-          window.history.back();
-        }
+        const shouldCheckBack =
+          pushedHistoryRef.current && !closedByPopStateRef.current;
+        pushedHistoryRef.current = false;
         closedByPopStateRef.current = false;
+
+        if (shouldCheckBack) {
+          const savedSheetId = myId;
+          // onClose() 직후 router.push()가 연속 호출되면 동기 history.back()이
+          // 방금 이동한 화면을 홈으로 되돌리는 문제를 방지하기 위해 한 틱 뒤 상태 확인
+          window.setTimeout(() => {
+            const stateNow = window.history.state as { __vocabSheetId?: number } | null;
+            if (
+              stateNow?.__vocabSheetId === savedSheetId &&
+              window.location.href === openedHref
+            ) {
+              window.history.back();
+            }
+          }, 80);
+        }
       };
     }
 
