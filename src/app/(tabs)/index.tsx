@@ -31,6 +31,7 @@ export default function HomeTabRoute() {
       DUE: 'DUE REVIEW',
       OLDEST: 'OLDEST REVIEW',
       RECENT: 'RECENT 3D',
+      RECENT_60_30: 'RECENT 30',
     };
     router.push({
       pathname: '/study',

@@ -1,4 +1,4 @@
-import { DailyGoalOption } from '../models/Word';
+import { DailyGoalOption, DailyRecentPoolSnapshot } from '../models/Word';
 
 export interface SettingsService {
   getAutoTts(): boolean;
@@ -9,4 +9,6 @@ export interface SettingsService {
   setBestRushScore(score: number): void;
   getReadArticleIds(): string[];
   setArticleRead(id: string, read: boolean): void;
+  getDailyRecentPool(): DailyRecentPoolSnapshot | null;
+  setDailyRecentPool(snapshot: DailyRecentPoolSnapshot): void;
 }

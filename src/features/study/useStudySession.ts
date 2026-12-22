@@ -119,7 +119,19 @@ export function useStudySession({
         let nextContextMap: Record<string, ArticleWordContext> = {};
         if (reviewScope) {
           const allWords = await wordRepository.getAll();
-          fetched = WordScheduler.buildReviewQueue(allWords, reviewScope);
+          if (reviewScope === 'RECENT_60_30') {
+            const resolved = WordScheduler.resolveDailyRecentPool(
+              allWords,
+              settingsService.getDailyRecentPool(),
+              Date.now()
+            );
+            if (resolved.didRefresh && resolved.snapshot.wordIds.length > 0) {
+              settingsService.setDailyRecentPool(resolved.snapshot);
+            }
+            fetched = WordScheduler.buildDailyRecent30Queue(resolved.words);
+          } else {
+            fetched = WordScheduler.buildReviewQueue(allWords, reviewScope);
+          }
         } else if (articleId && articleRepository) {
           const article = articleRepository.getById(articleId);
           if (article) {
@@ -192,7 +204,7 @@ export function useStudySession({
       }
       ttsService.stop();
     };
-  }, [wordRepository, articleRepository, ttsService, filter, order, folderId, articleId, reviewScope, initialWordId]);
+  }, [wordRepository, articleRepository, ttsService, settingsService, filter, order, folderId, articleId, reviewScope, initialWordId]);
 
   // Auto-TTS: 일반 모드에서 새 카드 등장 시 자동 발음 재생
   useEffect(() => {

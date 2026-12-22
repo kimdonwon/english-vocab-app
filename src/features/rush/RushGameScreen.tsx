@@ -9,10 +9,13 @@ import {
   View,
 } from 'react-native';
 import Animated, {
+  cancelAnimation,
   Easing,
   useAnimatedStyle,
   useSharedValue,
+  withRepeat,
   withSequence,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -45,6 +48,52 @@ export interface RushGameScreenProps {
 }
 
 const TIMER_SEGMENTS = 20;
+
+interface LifeDotProps {
+  alive: boolean;
+  activeColor: string;
+  inactiveColor: string;
+  inactiveBorder: string;
+}
+
+function LifeDot({ alive, activeColor, inactiveColor, inactiveBorder }: LifeDotProps) {
+  const scale = useSharedValue(1);
+  const wasAliveRef = React.useRef(alive);
+
+  useEffect(() => {
+    if (wasAliveRef.current && !alive) {
+      scale.value = withSequence(
+        withTiming(1.38, { duration: 90, easing: Easing.out(Easing.cubic) }),
+        withTiming(0.82, { duration: 120, easing: Easing.inOut(Easing.cubic) }),
+        withSpring(1, { damping: 14, stiffness: 260 })
+      );
+    } else if (!wasAliveRef.current && alive) {
+      scale.value = withSequence(
+        withTiming(0.6, { duration: 0 }),
+        withSpring(1, { damping: 12, stiffness: 240 })
+      );
+    }
+    wasAliveRef.current = alive;
+  }, [alive, scale]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
+
+  return (
+    <Animated.View
+      style={[
+        styles.lifeDot,
+        animatedStyle,
+        {
+          backgroundColor: alive ? activeColor : inactiveColor,
+          borderColor: alive ? activeColor : inactiveBorder,
+          opacity: alive ? 1 : 0.65,
+        },
+      ]}
+    />
+  );
+}
 
 export function RushGameScreen({
   wordRepository,
@@ -102,47 +151,90 @@ export function RushGameScreen({
   const shakeX = useSharedValue(0);
   const hudScale = useSharedValue(1);
   const flashOpacity = useSharedValue(0);
+  const flashScale = useSharedValue(1);
   const popupOpacity = useSharedValue(0);
-  const popupY = useSharedValue(10);
-  const popupScale = useSharedValue(0.7);
+  const popupY = useSharedValue(8);
+  const cardEnterScale = useSharedValue(1);
+  const cardEnterOpacity = useSharedValue(1);
+  const fuseProgress = useSharedValue(1);
+  const fuseTrackWidth = useSharedValue(0);
+  const fusePulseOpacity = useSharedValue(1);
+
+  const isDangerTime = limitMs > 0 && remainingMs / limitMs < 0.32;
 
   useEffect(() => {
     if (phase === 'FEEDBACK' && feedback && !feedback.correct) {
       shakeX.value = withSequence(
-        withTiming(-10, { duration: 45 }),
-        withTiming(10, { duration: 45 }),
-        withTiming(-7, { duration: 45 }),
-        withTiming(7, { duration: 45 }),
-        withTiming(0, { duration: 45 })
+        withTiming(-9, { duration: 40, easing: Easing.out(Easing.cubic) }),
+        withTiming(9, { duration: 42, easing: Easing.inOut(Easing.cubic) }),
+        withTiming(-6, { duration: 40, easing: Easing.inOut(Easing.cubic) }),
+        withTiming(4, { duration: 38, easing: Easing.inOut(Easing.cubic) }),
+        withSpring(0, { damping: 16, stiffness: 320 })
       );
     }
   }, [phase, feedback, shakeX]);
 
+  // 새 라운드 카드 쫀득한 등장 모션 (scale + opacity)
+  useEffect(() => {
+    if (phase !== 'PLAYING' || !currentQuestion?.id) return;
+    cardEnterScale.value = 0.965;
+    cardEnterOpacity.value = 0.65;
+    cardEnterScale.value = withTiming(1, { duration: 150, easing: Easing.out(Easing.cubic) });
+    cardEnterOpacity.value = withTiming(1, { duration: 140, easing: Easing.out(Easing.cubic) });
+  }, [currentQuestion?.id, phase, cardEnterScale, cardEnterOpacity]);
+
+  // 60fps 매끄러운 퓨즈 타이머 애니메이션
+  useEffect(() => {
+    if (phase === 'PLAYING' && currentQuestion?.id) {
+      cancelAnimation(fuseProgress);
+      fuseProgress.value = 1;
+      fuseProgress.value = withTiming(0, { duration: limitMs, easing: Easing.linear });
+    } else {
+      cancelAnimation(fuseProgress);
+    }
+  }, [currentQuestion?.id, phase, limitMs, fuseProgress]);
+
+  // 남은 시간 부족(약 2.2초 이하) 시 미세한 인주색 맥동
+  useEffect(() => {
+    if (phase === 'PLAYING' && isDangerTime) {
+      fusePulseOpacity.value = withRepeat(
+        withSequence(
+          withTiming(0.5, { duration: 300, easing: Easing.inOut(Easing.ease) }),
+          withTiming(1, { duration: 300, easing: Easing.inOut(Easing.ease) })
+        ),
+        -1,
+        false
+      );
+    } else {
+      cancelAnimation(fusePulseOpacity);
+      fusePulseOpacity.value = withTiming(1, { duration: 120 });
+    }
+  }, [phase, isDangerTime, fusePulseOpacity]);
+
   useEffect(() => {
     if (!hitEvent) return;
     hudScale.value = withSequence(
-      withTiming(1.24, { duration: 110, easing: Easing.out(Easing.cubic) }),
-      withTiming(1, { duration: 160 })
+      withTiming(1.16, { duration: 95, easing: Easing.out(Easing.cubic) }),
+      withSpring(1, { damping: 14, stiffness: 280 })
     );
+    flashScale.value = 1;
+    flashScale.value = withTiming(1.045, { duration: 340, easing: Easing.out(Easing.cubic) });
     flashOpacity.value = withSequence(
-      withTiming(0.85, { duration: 70 }),
-      withTiming(0, { duration: 280 })
+      withTiming(0.85, { duration: 55 }),
+      withTiming(0, { duration: 285, easing: Easing.out(Easing.cubic) })
     );
+    popupY.value = 8;
+    popupY.value = withTiming(-10, { duration: 560, easing: Easing.out(Easing.cubic) });
     popupOpacity.value = withSequence(
-      withTiming(1, { duration: 90 }),
-      withTiming(1, { duration: 280 }),
-      withTiming(0, { duration: 260 })
+      withTiming(1, { duration: 75 }),
+      withTiming(1, { duration: 260 }),
+      withTiming(0, { duration: 225 })
     );
-    popupY.value = 10;
-    popupY.value = withTiming(-36, { duration: 630, easing: Easing.out(Easing.cubic) });
-    popupScale.value = withSequence(
-      withTiming(1.18, { duration: 120, easing: Easing.out(Easing.cubic) }),
-      withTiming(1, { duration: 160 })
-    );
-  }, [hitEvent, hudScale, flashOpacity, popupOpacity, popupY, popupScale]);
+  }, [hitEvent, hudScale, flashOpacity, flashScale, popupOpacity, popupY]);
 
-  const shakeStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: shakeX.value }],
+  const deckMotionStyle = useAnimatedStyle(() => ({
+    opacity: cardEnterOpacity.value,
+    transform: [{ translateX: shakeX.value }, { scale: cardEnterScale.value }],
   }));
 
   const hudPunchStyle = useAnimatedStyle(() => ({
@@ -151,11 +243,17 @@ export function RushGameScreen({
 
   const flashRingStyle = useAnimatedStyle(() => ({
     opacity: flashOpacity.value,
+    transform: [{ scale: flashScale.value }],
   }));
 
   const popupStyle = useAnimatedStyle(() => ({
     opacity: popupOpacity.value,
-    transform: [{ translateY: popupY.value }, { scale: popupScale.value }],
+    transform: [{ translateY: popupY.value }],
+  }));
+
+  const fuseBarStyle = useAnimatedStyle(() => ({
+    opacity: fusePulseOpacity.value,
+    transform: [{ translateX: -(1 - fuseProgress.value) * fuseTrackWidth.value }],
   }));
 
   if (loading) {
@@ -379,8 +477,6 @@ export function RushGameScreen({
     );
   }
 
-  const timerRatio = limitMs > 0 ? Math.max(0, Math.min(1, remainingMs / limitMs)) : 0;
-  const isDangerTime = timerRatio < 0.32;
   const wordFont = getDynamicWordFontSize(currentQuestion!.word.word);
 
   const comboColor = tier.isFever
@@ -412,21 +508,15 @@ export function RushGameScreen({
 
           <View style={styles.hudCenterGroup}>
             <View style={styles.lifeGroup}>
-              {Array.from({ length: INITIAL_LIVES }, (_, i) => {
-                const alive = i < lives;
-                return (
-                  <View
-                    key={i}
-                    style={[
-                      styles.lifeDot,
-                      {
-                        backgroundColor: alive ? colors.danger : colors.surfaceMuted,
-                        borderColor: alive ? colors.danger : colors.border,
-                      },
-                    ]}
-                  />
-                );
-              })}
+              {Array.from({ length: INITIAL_LIVES }, (_, i) => (
+                <LifeDot
+                  key={i}
+                  alive={i < lives}
+                  activeColor={colors.danger}
+                  inactiveColor={colors.surfaceMuted}
+                  inactiveBorder={colors.border}
+                />
+              ))}
             </View>
 
             <View style={[styles.poolSwitch, { backgroundColor: colors.surfaceMuted }]}>
@@ -465,14 +555,32 @@ export function RushGameScreen({
             </View>
           </View>
 
-          <Animated.View style={[styles.scoreBox, hudPunchStyle]}>
-            <Text style={[typography.monoMeta, { color: colors.textTertiary, fontSize: 9 }]}>
-              SCORE
-            </Text>
-            <Text style={[typography.monoNumber, { color: colors.textPrimary, fontSize: 16 }]}>
-              {String(score).padStart(5, '0')}
-            </Text>
-          </Animated.View>
+          <View style={styles.scoreWrap}>
+            <Animated.View style={[styles.scoreBox, hudPunchStyle]}>
+              <Text style={[typography.monoMeta, { color: colors.textTertiary, fontSize: 9 }]}>
+                SCORE
+              </Text>
+              <Text style={[typography.monoNumber, { color: colors.textPrimary, fontSize: 16 }]}>
+                {String(score).padStart(5, '0')}
+              </Text>
+            </Animated.View>
+            {hitEvent ? (
+              <Animated.View pointerEvents="none" style={[styles.scoreDeltaWrap, popupStyle]}>
+                <Text
+                  style={[
+                    typography.monoNumber,
+                    {
+                      color: hitEvent.isFever ? colors.danger : colors.success,
+                      fontSize: 12,
+                    },
+                  ]}
+                >
+                  +{hitEvent.deltaScore}
+                  {hitEvent.tierUp ? ` ${hitEvent.tierLabel}!` : ''}
+                </Text>
+              </Animated.View>
+            ) : null}
+          </View>
         </View>
 
         {fluencyNotice ? (
@@ -511,13 +619,18 @@ export function RushGameScreen({
             </Animated.View>
           </View>
 
-          {/* 단일 3px 인주 퓨즈 라인 */}
-          <View style={[styles.fuseTrack, { backgroundColor: colors.border }]}>
-            <View
+          {/* 단일 3px 인주 퓨즈 라인 (60fps GPU translateX) */}
+          <View
+            style={[styles.fuseTrack, { backgroundColor: colors.border }]}
+            onLayout={(e) => {
+              fuseTrackWidth.value = e.nativeEvent.layout.width;
+            }}
+          >
+            <Animated.View
               style={[
                 styles.fuseFill,
+                fuseBarStyle,
                 {
-                  width: `${Math.round(timerRatio * 100)}%`,
                   backgroundColor: isDangerTime
                     ? colors.danger
                     : tier.isFever
@@ -530,7 +643,7 @@ export function RushGameScreen({
         </View>
 
         {/* 중앙 영단어 카드 + 하단 2지선다 보기(스와이프/탭 겸용) */}
-        <Animated.View style={[styles.deckWrap, shakeStyle]}>
+        <Animated.View style={[styles.deckWrap, deckMotionStyle]}>
           <SwipeableDeck
             cardKey={currentQuestion!.id}
             disabled={phase !== 'PLAYING'}
@@ -714,7 +827,7 @@ export function RushGameScreen({
             }
           />
 
-          {/* 정답 순간 카드 외곽 플래시 링 */}
+          {/* 정답 순간 카드 외곽 임팩트 링 (Ripple) */}
           <Animated.View
             pointerEvents="none"
             style={[
@@ -725,31 +838,6 @@ export function RushGameScreen({
               flashRingStyle,
             ]}
           />
-
-          {/* 플로팅 점수 & 콤보 팝업 */}
-          {hitEvent ? (
-            <Animated.View pointerEvents="none" style={[styles.comboPopupWrap, popupStyle]}>
-              <View
-                style={[
-                  styles.comboPopupPill,
-                  {
-                    backgroundColor: hitEvent.isFever ? colors.danger : colors.success,
-                  },
-                ]}
-              >
-                <Text style={[typography.monoNumber, { color: '#FFFDF9', fontSize: 15 }]}>
-                  +{hitEvent.deltaScore}
-                </Text>
-                {hitEvent.combo >= 2 ? (
-                  <Text style={[typography.monoMeta, { color: '#FFFDF9', fontSize: 11 }]}>
-                    {hitEvent.tierUp
-                      ? `SPEED UP · ${hitEvent.tierLabel}!`
-                      : `${hitEvent.combo} COMBO`}
-                  </Text>
-                ) : null}
-              </View>
-            </Animated.View>
-          ) : null}
         </Animated.View>
 
         <View style={[styles.bottomSpacer, { height: bottomOffset }]} />
@@ -821,9 +909,20 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: radius.full,
   },
+  scoreWrap: {
+    position: 'relative',
+    alignItems: 'flex-end',
+    minWidth: 68,
+  },
   scoreBox: {
     alignItems: 'flex-end',
     minWidth: 60,
+  },
+  scoreDeltaWrap: {
+    position: 'absolute',
+    right: 0,
+    bottom: -16,
+    zIndex: 20,
   },
   noticeToast: {
     marginHorizontal: spacing.lg,
@@ -855,6 +954,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   fuseFill: {
+    width: '100%',
     height: '100%',
     borderRadius: 2,
   },
@@ -984,22 +1084,7 @@ const styles = StyleSheet.create({
     bottom: spacing.sm,
     left: spacing.lg,
     borderRadius: radius.xl,
-    borderWidth: 3,
-  },
-  comboPopupWrap: {
-    position: 'absolute',
-    top: '34%',
-    left: 0,
-    right: 0,
-    alignItems: 'center',
-    zIndex: 30,
-  },
-  comboPopupPill: {
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.full,
-    alignItems: 'center',
-    gap: 2,
+    borderWidth: 2,
   },
   bottomSpacer: {
     width: '100%',

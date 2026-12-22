@@ -41,7 +41,12 @@ export type StudyMode = 'NORMAL' | 'MEANING_FIRST' | 'CLOZE';
 
 export type StudyOrder = 'WEIGHTED_RANDOM' | 'LATEST';
 
-export type ReviewScope = 'SMART' | 'DUE' | 'OLDEST' | 'RECENT';
+export type ReviewScope = 'SMART' | 'DUE' | 'OLDEST' | 'RECENT' | 'RECENT_60_30';
+
+export interface DailyRecentPoolSnapshot {
+  dateKey: string;   // 로컬 날짜 키 (YYYY-MM-DD)
+  wordIds: string[]; // 하루 1회 갱신되는 최근 학습 단어 최대 60개 ID
+}
 
 export type DailyGoalOption = 10 | 20 | 30 | 50;
 

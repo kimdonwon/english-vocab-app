@@ -52,6 +52,13 @@ const SCOPE_OPTIONS: {
     icon: 'hourglass-outline',
   },
   {
+    scope: 'RECENT_60_30',
+    title: '최근 60 중 30',
+    subtitle: '하루 1회 갱신되는 최근 학습 60개 중 30개를 랜덤 선별',
+    tag: 'DAILY 30',
+    icon: 'layers-outline',
+  },
+  {
     scope: 'RECENT',
     title: '최근 3일 리마인드',
     subtitle: '최근 72시간 안에 학습한 단어를 빠르게 다시 점검',
@@ -85,6 +92,7 @@ export function ReviewSheet({
 
   const getCountForScope = (scope: ReviewScope): number => {
     if (scope === 'DUE') return counts.dueCount;
+    if (scope === 'RECENT_60_30') return counts.dailyRecentCount;
     if (scope === 'RECENT') return counts.recentCount;
     if (scope === 'OLDEST') return counts.oldestCount;
     return counts.totalReviewed;

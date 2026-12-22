@@ -1,4 +1,4 @@
-import { DailyGoalOption } from '../../domain/models/Word';
+import { DailyGoalOption, DailyRecentPoolSnapshot } from '../../domain/models/Word';
 import { SettingsService } from '../../domain/ports/SettingsService';
 import { getSetting, setSetting } from './sqliteClient';
 
@@ -6,6 +6,7 @@ const AUTO_TTS_KEY = 'auto_tts';
 const DAILY_GOAL_KEY = 'daily_goal';
 const BEST_RUSH_SCORE_KEY = 'best_rush_score';
 const READ_ARTICLES_KEY = 'read_article_ids';
+const DAILY_RECENT_POOL_KEY = 'daily_recent_pool';
 
 function parseStringArray(raw: string | null): string[] {
   if (!raw) return [];
@@ -16,6 +17,26 @@ function parseStringArray(raw: string | null): string[] {
       : [];
   } catch {
     return [];
+  }
+}
+
+function parseDailyRecentPool(raw: string | null): DailyRecentPoolSnapshot | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<DailyRecentPoolSnapshot> | null;
+    if (
+      parsed &&
+      typeof parsed.dateKey === 'string' &&
+      Array.isArray(parsed.wordIds)
+    ) {
+      return {
+        dateKey: parsed.dateKey,
+        wordIds: parsed.wordIds.filter((x): x is string => typeof x === 'string'),
+      };
+    }
+    return null;
+  } catch {
+    return null;
   }
 }
 
@@ -37,24 +58,29 @@ export class SqliteSettingsService implements SettingsService {
   private dailyGoal: DailyGoalOption = 20;
   private bestRushScore = 0;
   private readArticleIds: string[] = [];
+  private dailyRecentPool: DailyRecentPoolSnapshot | null = null;
 
   async load(): Promise<void> {
     try {
-      const [rawAutoTts, rawDailyGoal, rawBestRush, rawReadIds] = await Promise.all([
-        getSetting(AUTO_TTS_KEY),
-        getSetting(DAILY_GOAL_KEY),
-        getSetting(BEST_RUSH_SCORE_KEY),
-        getSetting(READ_ARTICLES_KEY),
-      ]);
+      const [rawAutoTts, rawDailyGoal, rawBestRush, rawReadIds, rawDailyRecentPool] =
+        await Promise.all([
+          getSetting(AUTO_TTS_KEY),
+          getSetting(DAILY_GOAL_KEY),
+          getSetting(BEST_RUSH_SCORE_KEY),
+          getSetting(READ_ARTICLES_KEY),
+          getSetting(DAILY_RECENT_POOL_KEY),
+        ]);
       this.autoTts = rawAutoTts === '1';
       this.dailyGoal = parseDailyGoal(rawDailyGoal);
       this.bestRushScore = parseNonNegativeInt(rawBestRush);
       this.readArticleIds = parseStringArray(rawReadIds);
+      this.dailyRecentPool = parseDailyRecentPool(rawDailyRecentPool);
     } catch {
       this.autoTts = false;
       this.dailyGoal = 20;
       this.bestRushScore = 0;
       this.readArticleIds = [];
+      this.dailyRecentPool = null;
     }
   }
 
@@ -98,5 +124,21 @@ export class SqliteSettingsService implements SettingsService {
     else set.delete(id);
     this.readArticleIds = Array.from(set);
     void setSetting(READ_ARTICLES_KEY, JSON.stringify(this.readArticleIds));
+  }
+
+  getDailyRecentPool(): DailyRecentPoolSnapshot | null {
+    if (!this.dailyRecentPool) return null;
+    return {
+      dateKey: this.dailyRecentPool.dateKey,
+      wordIds: [...this.dailyRecentPool.wordIds],
+    };
+  }
+
+  setDailyRecentPool(snapshot: DailyRecentPoolSnapshot): void {
+    this.dailyRecentPool = {
+      dateKey: snapshot.dateKey,
+      wordIds: [...snapshot.wordIds],
+    };
+    void setSetting(DAILY_RECENT_POOL_KEY, JSON.stringify(this.dailyRecentPool));
   }
 }

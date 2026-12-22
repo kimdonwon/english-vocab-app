@@ -12,7 +12,12 @@ import {
 import { FolderRepository } from '../../domain/ports/FolderRepository';
 import { SettingsService } from '../../domain/ports/SettingsService';
 import { WordRepository } from '../../domain/ports/WordRepository';
-import { pickNextWord, getReviewCounts, ReviewCounts } from '../../domain/services/WordScheduler';
+import {
+  getReviewCounts,
+  pickNextWord,
+  ReviewCounts,
+  WordScheduler,
+} from '../../domain/services/WordScheduler';
 
 const INITIAL_STATS: WordStats = {
   total: 0,
@@ -49,6 +54,8 @@ export function useHomeStats(
     dueCount: 0,
     recentCount: 0,
     oldestCount: 0,
+    dailyRecentCount: 0,
+    dailyRecentPoolCount: 0,
   });
   const [randomPreviews, setRandomPreviews] = useState<PreviewWordMap>(EMPTY_PREVIEWS);
   const [latestPreviews, setLatestPreviews] = useState<PreviewWordMap>(EMPTY_PREVIEWS);
@@ -82,7 +89,15 @@ export function useHomeStats(
       ]);
 
       const now = Date.now();
-      const nextReviewCounts = getReviewCounts(allWords, now);
+      const dailyPool = WordScheduler.resolveDailyRecentPool(
+        allWords,
+        settingsService.getDailyRecentPool(),
+        now
+      );
+      if (dailyPool.didRefresh && dailyPool.snapshot.wordIds.length > 0) {
+        settingsService.setDailyRecentPool(dailyPool.snapshot);
+      }
+      const nextReviewCounts = getReviewCounts(allWords, now, undefined, dailyPool.words.length);
       let longTerm = 0;
       const star1Pool: Word[] = [];
       const star2Pool: Word[] = [];

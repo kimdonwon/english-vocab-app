@@ -30,7 +30,13 @@ function parseOrder(raw?: string | string[]): StudyOrder {
 
 function parseReviewScope(raw?: string | string[]): ReviewScope | undefined {
   const val = Array.isArray(raw) ? raw[0] : raw;
-  if (val === 'SMART' || val === 'DUE' || val === 'OLDEST' || val === 'RECENT') {
+  if (
+    val === 'SMART' ||
+    val === 'DUE' ||
+    val === 'OLDEST' ||
+    val === 'RECENT' ||
+    val === 'RECENT_60_30'
+  ) {
     return val;
   }
   return undefined;

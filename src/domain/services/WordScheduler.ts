@@ -1,5 +1,12 @@
 import { Card, createEmptyCard, fsrs, Rating, State } from 'ts-fsrs';
-import type { FsrsState, ReviewScope, StarLevel, StudyFilter, Word } from '../models/Word';
+import type {
+  DailyRecentPoolSnapshot,
+  FsrsState,
+  ReviewScope,
+  StarLevel,
+  StudyFilter,
+  Word,
+} from '../models/Word';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PURE_RANDOM_RATIO = 0.25;
@@ -447,12 +454,30 @@ export function maskWordInExample(
 }
 
 export const DEFAULT_RECENT_REVIEW_DAYS = 3;
+export const DAILY_RECENT_POOL_SIZE = 60;
+export const DAILY_RECENT_SAMPLE_SIZE = 30;
 
 export interface ReviewCounts {
   totalReviewed: number;
   dueCount: number;
   recentCount: number;
   oldestCount: number;
+  dailyRecentCount: number;
+  dailyRecentPoolCount: number;
+}
+
+export interface ResolvedDailyRecentPool {
+  snapshot: DailyRecentPoolSnapshot;
+  didRefresh: boolean;
+  words: Word[];
+}
+
+export function getLocalDateKey(nowMs: number = Date.now()): string {
+  const d = new Date(nowMs);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 export function isWordReviewed(word: Word): boolean {
@@ -467,12 +492,92 @@ export function isWordDueForReview(word: Word, now: number = Date.now()): boolea
 }
 
 /**
+ * 가장 최근에 학습한 단어 상위 N개(기본 60개)의 ID를 추출한다.
+ */
+export function buildDailyRecent60Pool(
+  words: Word[],
+  poolSize: number = DAILY_RECENT_POOL_SIZE
+): string[] {
+  return words
+    .filter((w) => isWordReviewed(w))
+    .sort((a, b) => (b.lastReviewedAt ?? 0) - (a.lastReviewedAt ?? 0))
+    .slice(0, poolSize)
+    .map((w) => w.id);
+}
+
+/**
+ * 하루에 한 번만 갱신되는 '최근 학습 60개' 스냅샷을 해석한다.
+ * - 오늘 날짜(YYYY-MM-DD)와 일치하는 유효 스냅샷이 있으면 재계산하지 않고 그대로 유지한다.
+ * - 날짜가 바뀌었거나 스냅샷이 없거나 모두 삭제된 경우에만 새로 60개를 갱신한다.
+ */
+export function resolveDailyRecentPool(
+  words: Word[],
+  saved: DailyRecentPoolSnapshot | null,
+  now: number = Date.now(),
+  poolSize: number = DAILY_RECENT_POOL_SIZE
+): ResolvedDailyRecentPool {
+  const todayKey = getLocalDateKey(now);
+  const wordById = new Map<string, Word>();
+  for (const w of words) {
+    wordById.set(w.id, w);
+  }
+
+  if (saved && saved.dateKey === todayKey && saved.wordIds.length > 0) {
+    const existingWords: Word[] = [];
+    const seen = new Set<string>();
+    for (const id of saved.wordIds) {
+      if (seen.has(id)) continue;
+      const found = wordById.get(id);
+      if (found) {
+        seen.add(id);
+        existingWords.push(found);
+      }
+    }
+    if (existingWords.length > 0) {
+      return {
+        snapshot: saved,
+        didRefresh: false,
+        words: existingWords,
+      };
+    }
+  }
+
+  const freshIds = buildDailyRecent60Pool(words, poolSize);
+  const freshWords = freshIds
+    .map((id) => wordById.get(id))
+    .filter((w): w is Word => w !== undefined);
+
+  return {
+    snapshot: { dateKey: todayKey, wordIds: freshIds },
+    didRefresh: true,
+    words: freshWords,
+  };
+}
+
+/**
+ * 일일 60개 풀에서 30개를 무작위 선별(Fisher-Yates)해 복습 큐로 반환한다.
+ */
+export function buildDailyRecent30Queue(
+  poolWords: Word[],
+  sampleSize: number = DAILY_RECENT_SAMPLE_SIZE,
+  randomFn: () => number = Math.random
+): Word[] {
+  const shuffled = [...poolWords];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(randomFn() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  return shuffled.slice(0, Math.min(sampleSize, shuffled.length));
+}
+
+/**
  * 복습 전용 모드용 카운트 집계 (새 단어는 제외).
  */
 export function getReviewCounts(
   words: Word[],
   now: number = Date.now(),
-  recentDays: number = DEFAULT_RECENT_REVIEW_DAYS
+  recentDays: number = DEFAULT_RECENT_REVIEW_DAYS,
+  dailyRecentPoolCount?: number
 ): ReviewCounts {
   const recentCutoff = now - recentDays * DAY_MS;
   let totalReviewed = 0;
@@ -492,11 +597,16 @@ export function getReviewCounts(
     }
   }
 
+  const resolvedPoolCount =
+    dailyRecentPoolCount ?? Math.min(DAILY_RECENT_POOL_SIZE, totalReviewed);
+
   return {
     totalReviewed,
     dueCount,
     recentCount,
     oldestCount: totalReviewed,
+    dailyRecentPoolCount: resolvedPoolCount,
+    dailyRecentCount: Math.min(DAILY_RECENT_SAMPLE_SIZE, resolvedPoolCount),
   };
 }
 
@@ -505,6 +615,7 @@ export function getReviewCounts(
  * - DUE: 망각 임박(nextReviewAt <= now) 및 오답/재학습 단어 (인출 확률 R 낮은 순)
  * - OLDEST: 한 번 이상 본 모든 단어 (가장 오래 안 본 순)
  * - RECENT: 최근 N일(기본 3일) 내 학습한 단어 (가장 최근 학습 순)
+ * - RECENT_60_30: 최근 60개(하루 1회 갱신) 중 30개 랜덤 선별
  * - SMART: 1순위 DUE → 2순위 RECENT → 3순위 OLDEST (중복 제거)
  */
 export function buildReviewQueue(
@@ -516,6 +627,13 @@ export function buildReviewQueue(
   const reviewedWords = words.filter((w) => isWordReviewed(w) || isWordDueForReview(w, now));
   if (reviewedWords.length === 0) {
     return [];
+  }
+
+  if (scope === 'RECENT_60_30') {
+    const top60 = [...reviewedWords]
+      .sort((a, b) => (b.lastReviewedAt ?? 0) - (a.lastReviewedAt ?? 0))
+      .slice(0, DAILY_RECENT_POOL_SIZE);
+    return buildDailyRecent30Queue(top60);
   }
 
   const dueSorted = reviewedWords
@@ -575,8 +693,12 @@ export const WordScheduler = {
   calculateWordWeight,
   pickNextWord,
   maskWordInExample,
+  getLocalDateKey,
   isWordReviewed,
   isWordDueForReview,
+  buildDailyRecent60Pool,
+  resolveDailyRecentPool,
+  buildDailyRecent30Queue,
   getReviewCounts,
   buildReviewQueue,
 };
