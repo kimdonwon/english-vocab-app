@@ -61,6 +61,7 @@ export function useArticleReader(
   const [showTranslations, setShowTranslations] = useState(false);
   const [lookupTarget, setLookupTarget] = useState<LookupTargetState | null>(null);
   const [savingWord, setSavingWord] = useState(false);
+  const [activeAudioKey, setActiveAudioKey] = useState<string | null>(null);
   const lookupReqIdRef = useRef(0);
 
   const allArticles = useMemo(() => articleRepository.getAll(), [articleRepository]);
@@ -87,6 +88,7 @@ export function useArticleReader(
   }, [articleId, articleRepository, folderRepository, wordRepository]);
 
   useEffect(() => {
+    setActiveAudioKey(null);
     void loadWorkspace();
     return () => {
       ttsService.stop();
@@ -132,18 +134,45 @@ export function useArticleReader(
     setIsRead(true);
   }, [article, articleRepository, isRead]);
 
+  const stopAudio = useCallback(() => {
+    ttsService.stop();
+    setActiveAudioKey(null);
+  }, [ttsService]);
+
   const speakText = useCallback(
-    (text: string) => {
-      ttsService.speak(text);
+    (text: string, audioKey?: string) => {
+      if (audioKey && activeAudioKey === audioKey) {
+        ttsService.stop();
+        setActiveAudioKey(null);
+        return;
+      }
+      setActiveAudioKey(audioKey ?? null);
+      ttsService.speak(
+        text,
+        undefined,
+        audioKey
+          ? () => {
+              setActiveAudioKey((cur) => (cur === audioKey ? null : cur));
+            }
+          : undefined
+      );
     },
-    [ttsService]
+    [activeAudioKey, ttsService]
   );
 
   const speakFullArticle = useCallback(() => {
     if (!article) return;
+    if (activeAudioKey === 'FULL') {
+      ttsService.stop();
+      setActiveAudioKey(null);
+      return;
+    }
     const full = article.paragraphs.map((p) => p.en).join(' ');
-    ttsService.speak(full);
-  }, [article, ttsService]);
+    setActiveAudioKey('FULL');
+    ttsService.speak(full, undefined, () => {
+      setActiveAudioKey((cur) => (cur === 'FULL' ? null : cur));
+    });
+  }, [activeAudioKey, article, ttsService]);
 
   const openWordLookup = useCallback(
     (token: ParagraphToken) => {
@@ -299,8 +328,10 @@ export function useArticleReader(
     priorityWordCount,
     lookupTarget,
     savingWord,
+    activeAudioKey,
     toggleRead,
     markAsRead,
+    stopAudio,
     speakText,
     speakFullArticle,
     openWordLookup,

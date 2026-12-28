@@ -58,6 +58,7 @@ export function ArticleReaderScreen({
     priorityWordCount,
     lookupTarget,
     savingWord,
+    activeAudioKey,
     toggleRead,
     markAsRead,
     speakText,
@@ -108,10 +109,17 @@ export function ArticleReaderScreen({
               hitSlop={8}
               style={[
                 styles.iconChip,
-                { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+                {
+                  backgroundColor: activeAudioKey === 'FULL' ? colors.accent : colors.accentSoft,
+                  borderColor: colors.accent,
+                },
               ]}
             >
-              <Ionicons name="volume-high-outline" size={15} color={colors.accent} />
+              <Ionicons
+                name={activeAudioKey === 'FULL' ? 'stop' : 'volume-high-outline'}
+                size={15}
+                color={activeAudioKey === 'FULL' ? '#FFFDF9' : colors.accent}
+              />
             </Pressable>
 
             <Pressable
@@ -288,16 +296,34 @@ export function ArticleReaderScreen({
                     <Text style={[typography.monoMeta, { color: colors.textTertiary, fontSize: 10 }]}>
                       P{pIdx + 1}
                     </Text>
-                    <Pressable
-                      onPress={() => speakText(paragraph.en)}
-                      hitSlop={8}
-                      style={[styles.pAudioBtn, { backgroundColor: colors.accentSoft }]}
-                    >
-                      <Ionicons name="volume-medium-outline" size={13} color={colors.accent} />
-                      <Text style={[typography.monoMeta, { color: colors.accent, fontSize: 9 }]}>
-                        LISTEN
-                      </Text>
-                    </Pressable>
+                    {(() => {
+                      const audioKey = `P${pIdx}`;
+                      const isPlaying = activeAudioKey === audioKey;
+                      return (
+                        <Pressable
+                          onPress={() => speakText(paragraph.en, audioKey)}
+                          hitSlop={8}
+                          style={[
+                            styles.pAudioBtn,
+                            { backgroundColor: isPlaying ? colors.accent : colors.accentSoft },
+                          ]}
+                        >
+                          <Ionicons
+                            name={isPlaying ? 'stop' : 'volume-medium-outline'}
+                            size={13}
+                            color={isPlaying ? '#FFFDF9' : colors.accent}
+                          />
+                          <Text
+                            style={[
+                              typography.monoMeta,
+                              { color: isPlaying ? '#FFFDF9' : colors.accent, fontSize: 9 },
+                            ]}
+                          >
+                            {isPlaying ? 'STOP' : 'LISTEN'}
+                          </Text>
+                        </Pressable>
+                      );
+                    })()}
                   </View>
 
                   <Text style={[styles.paragraphText, { color: colors.textPrimary }]}>
