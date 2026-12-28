@@ -181,7 +181,7 @@ export function VocabScreen({
 }: VocabScreenProps) {
   const colors = useThemeColors();
   const bottomOffset = useSafeBottomOffset(8);
-  const [activeTab, setActiveTab] = useState<VocabTab>('FOLDERS');
+  const [activeTab, setActiveTab] = useState<VocabTab>('WORDS');
 
   // Folders state
   const [folders, setFolders] = useState<FolderWithCount[]>([]);
@@ -552,26 +552,6 @@ export function VocabScreen({
         {/* 세그먼트 전환 */}
         <View style={[styles.segmentBar, { backgroundColor: colors.surfaceMuted }]}>
           <Pressable
-            onPress={() => setActiveTab('FOLDERS')}
-            style={[
-              styles.segmentItem,
-              activeTab === 'FOLDERS' && {
-                backgroundColor: colors.surfaceElevated,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                typography.label,
-                {
-                  color: activeTab === 'FOLDERS' ? colors.textPrimary : colors.textSecondary,
-                },
-              ]}
-            >
-              덱 선반 ({folders.length})
-            </Text>
-          </Pressable>
-          <Pressable
             onPress={() => setActiveTab('WORDS')}
             style={[
               styles.segmentItem,
@@ -589,6 +569,26 @@ export function VocabScreen({
               ]}
             >
               사전 목록 ({totalWords.toLocaleString()})
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setActiveTab('FOLDERS')}
+            style={[
+              styles.segmentItem,
+              activeTab === 'FOLDERS' && {
+                backgroundColor: colors.surfaceElevated,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                typography.label,
+                {
+                  color: activeTab === 'FOLDERS' ? colors.textPrimary : colors.textSecondary,
+                },
+              ]}
+            >
+              덱 선반 ({folders.length})
             </Text>
           </Pressable>
         </View>
