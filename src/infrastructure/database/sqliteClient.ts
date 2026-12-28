@@ -2,7 +2,7 @@ import * as SQLite from 'expo-sqlite';
 import { seedFsrsFromCounts } from '../../domain/services/WordScheduler';
 
 const DB_NAME = 'my_vocab_app.db';
-const CURRENT_DB_VERSION = 4;
+const CURRENT_DB_VERSION = 5;
 const WORDS_PER_FOLDER = 30;
 
 interface SeedWordRow {
@@ -33,7 +33,12 @@ function formatDayFolder(index: number): { id: string; name: string } {
 }
 
 async function runMigrations(db: SQLite.SQLiteDatabase): Promise<void> {
-  await db.execAsync('PRAGMA journal_mode = WAL;');
+  await db.execAsync(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA synchronous = NORMAL;
+    PRAGMA temp_store = MEMORY;
+    PRAGMA cache_size = -16000;
+  `);
 
   const versionRow = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version;');
   const currentVersion = versionRow?.user_version ?? 0;
@@ -72,6 +77,8 @@ async function runMigrations(db: SQLite.SQLiteDatabase): Promise<void> {
       CREATE INDEX IF NOT EXISTS idx_words_word ON words(word COLLATE NOCASE);
       CREATE INDEX IF NOT EXISTS idx_words_next_review ON words(next_review_at);
       CREATE INDEX IF NOT EXISTS idx_words_folder ON words(folder_id);
+      CREATE INDEX IF NOT EXISTS idx_words_last_reviewed ON words(last_reviewed_at);
+      CREATE INDEX IF NOT EXISTS idx_words_created_at ON words(created_at DESC);
 
       CREATE TABLE IF NOT EXISTS app_settings (
         key TEXT PRIMARY KEY NOT NULL,
@@ -144,7 +151,15 @@ async function runMigrations(db: SQLite.SQLiteDatabase): Promise<void> {
       });
     }
 
-    await db.execAsync(`PRAGMA user_version = ${CURRENT_DB_VERSION};`);
+    await db.execAsync('PRAGMA user_version = 4;');
+  }
+
+  if (currentVersion < 5) {
+    await db.execAsync(`
+      CREATE INDEX IF NOT EXISTS idx_words_last_reviewed ON words(last_reviewed_at);
+      CREATE INDEX IF NOT EXISTS idx_words_created_at ON words(created_at DESC);
+      PRAGMA user_version = ${CURRENT_DB_VERSION};
+    `);
   }
 }
 

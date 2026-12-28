@@ -20,6 +20,7 @@ import { seedFsrsFromCounts } from '../../domain/services/WordScheduler';
 const WORDS_STORAGE_KEY = 'my_vocab_words_v1';
 const FOLDERS_STORAGE_KEY = 'my_vocab_folders_v1';
 const WORDS_PER_FOLDER = 30;
+const PERSIST_DEBOUNCE_MS = 150;
 
 interface SeedWordRow {
   id: string;
@@ -83,16 +84,56 @@ function normalizeSeedWord(item: SeedWordRow, fallbackNow: number, index: number
 }
 
 export class WebWordRepository implements WordRepository {
+  /** createdAt DESC 정렬 상태를 항상 유지 */
   private words: Word[] = [];
+  private wordById = new Map<string, Word>();
   private folders: Folder[] = [];
+  private revision = 0;
+  private folderRevision = 0;
+  private persistTimer: ReturnType<typeof setTimeout> | null = null;
+  private dirtyWords = false;
 
   constructor() {
     this.loadOrSeed();
+    this.registerLifecycleFlush();
+  }
+
+  getRevision(): number {
+    return this.revision;
+  }
+
+  getFolderRevisionInternal(): number {
+    return this.folderRevision;
+  }
+
+  private registerLifecycleFlush(): void {
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pagehide', () => {
+        this.flushPersistWords();
+      });
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') {
+          this.flushPersistWords();
+        }
+      });
+    }
+  }
+
+  private rebuildWordIndex(): void {
+    this.words.sort((a, b) => b.createdAt - a.createdAt);
+    const map = new Map<string, Word>();
+    for (const w of this.words) {
+      map.set(w.id, w);
+    }
+    this.wordById = map;
   }
 
   private loadOrSeed(): void {
     let loadedWords: Word[] | null = null;
     let loadedFolders: Folder[] | null = null;
+    let needsInitialPersist = false;
 
     try {
       const rawWords = globalThis.localStorage?.getItem(WORDS_STORAGE_KEY);
@@ -103,13 +144,14 @@ export class WebWordRepository implements WordRepository {
             const rc = w.reviewCount ?? 0;
             const lc = w.lapseCount ?? 0;
             const hasFsrs = typeof w.fsrsStability === 'number' && typeof w.fsrsState === 'number';
+            if (!hasFsrs) needsInitialPersist = true;
             const fallback = seedFsrsFromCounts(rc, lc);
             const rawState = w.fsrsState;
             const fsrsState: FsrsState =
               rawState === 1 || rawState === 2 || rawState === 3 ? rawState : 0;
             return {
               ...w,
-              folderId: w.folderId ?? null,
+              folderId: w.folderId && w.folderId.length > 0 ? w.folderId : null,
               lapseCount: lc,
               fsrsStability: hasFsrs ? w.fsrsStability : fallback.fsrsStability,
               fsrsDifficulty: hasFsrs ? w.fsrsDifficulty : fallback.fsrsDifficulty,
@@ -133,6 +175,7 @@ export class WebWordRepository implements WordRepository {
     const now = Date.now();
 
     if (!loadedWords) {
+      needsInitialPersist = true;
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       const seedWords = require('../../../assets/data/initial_words.json') as SeedWordRow[];
       loadedWords = Array.isArray(seedWords)
@@ -142,6 +185,7 @@ export class WebWordRepository implements WordRepository {
 
     // 기존 단어에 폴더가 아직 없으면 30개씩 Day 01 ~ Day NN 자동 분할
     if (!loadedFolders || loadedFolders.length === 0) {
+      needsInitialPersist = true;
       const folderCount = Math.ceil(loadedWords.length / WORDS_PER_FOLDER);
       const generatedFolders: Folder[] = [];
       for (let i = 0; i < folderCount; i++) {
@@ -163,11 +207,34 @@ export class WebWordRepository implements WordRepository {
 
     this.words = loadedWords;
     this.folders = loadedFolders;
-    this.persistWords();
-    this.persistFolders();
+    this.rebuildWordIndex();
+
+    if (needsInitialPersist) {
+      this.flushPersistWords(true);
+      this.persistFolders();
+    }
   }
 
-  private persistWords(): void {
+  private schedulePersistWords(): void {
+    this.dirtyWords = true;
+    if (this.persistTimer !== null) {
+      clearTimeout(this.persistTimer);
+    }
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = null;
+      this.flushPersistWords();
+    }, PERSIST_DEBOUNCE_MS);
+  }
+
+  private flushPersistWords(force = false): void {
+    if (this.persistTimer !== null) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
+    if (!force && !this.dirtyWords) {
+      return;
+    }
+    this.dirtyWords = false;
     try {
       globalThis.localStorage?.setItem(WORDS_STORAGE_KEY, JSON.stringify(this.words));
     } catch {
@@ -218,6 +285,7 @@ export class WebWordRepository implements WordRepository {
       updatedAt: now,
     };
     this.folders.push(folder);
+    this.folderRevision += 1;
     this.persistFolders();
     return folder;
   }
@@ -231,15 +299,23 @@ export class WebWordRepository implements WordRepository {
       updatedAt: Date.now(),
     };
     this.folders[idx] = updated;
+    this.folderRevision += 1;
     this.persistFolders();
     return updated;
   }
 
   deleteFolderInternal(id: string): void {
     this.folders = this.folders.filter((f) => f.id !== id);
-    this.words = this.words.map((w) => (w.folderId === id ? { ...w, folderId: null } : w));
+    this.words = this.words.map((w) => {
+      if (w.folderId !== id) return w;
+      const updated = { ...w, folderId: null };
+      this.wordById.set(w.id, updated);
+      return updated;
+    });
+    this.folderRevision += 1;
+    this.revision += 1;
     this.persistFolders();
-    this.persistWords();
+    this.flushPersistWords(true);
   }
 
   importFoldersInternal(incoming: Folder[], mode: ImportMode): void {
@@ -250,32 +326,33 @@ export class WebWordRepository implements WordRepository {
       }
     }
     this.folders = Array.from(map.values());
+    this.folderRevision += 1;
     this.persistFolders();
   }
 
   async getAll(): Promise<Word[]> {
-    return [...this.words].sort((a, b) => b.createdAt - a.createdAt);
+    return this.words.slice();
   }
 
   async getByFilter(filter: StudyFilter, folderId?: string): Promise<Word[]> {
-    return this.words
-      .filter((w) => {
-        if (filter !== 'ALL_RANDOM') {
-          const targetStar: StarLevel = filter === 'STAR_1' ? 1 : filter === 'STAR_2' ? 2 : 3;
-          if (w.star !== targetStar) return false;
-        }
-        if (folderId === UNASSIGNED_FOLDER_FILTER) {
-          if (w.folderId !== null) return false;
-        } else if (folderId) {
-          if (w.folderId !== folderId) return false;
-        }
-        return true;
-      })
-      .sort((a, b) => b.createdAt - a.createdAt);
+    if (filter === 'ALL_RANDOM' && !folderId) {
+      return this.words.slice();
+    }
+    const targetStar: StarLevel | null =
+      filter === 'STAR_1' ? 1 : filter === 'STAR_2' ? 2 : filter === 'STAR_3' ? 3 : null;
+    return this.words.filter((w) => {
+      if (targetStar !== null && w.star !== targetStar) return false;
+      if (folderId === UNASSIGNED_FOLDER_FILTER) {
+        if (w.folderId !== null) return false;
+      } else if (folderId) {
+        if (w.folderId !== folderId) return false;
+      }
+      return true;
+    });
   }
 
   async getById(id: string): Promise<Word | null> {
-    return this.words.find((w) => w.id === id) ?? null;
+    return this.wordById.get(id) ?? null;
   }
 
   async findByWord(word: string): Promise<Word | null> {
@@ -286,27 +363,27 @@ export class WebWordRepository implements WordRepository {
 
   async search(query: string, star?: StarLevel, folderId?: string): Promise<Word[]> {
     const trimmed = query.trim().toLowerCase();
-    return this.words
-      .filter((w) => {
-        if (star && w.star !== star) return false;
-        if (folderId === UNASSIGNED_FOLDER_FILTER) {
-          if (w.folderId !== null) return false;
-        } else if (folderId) {
-          if (w.folderId !== folderId) return false;
-        }
-        if (!trimmed) return true;
-        return (
-          w.word.toLowerCase().includes(trimmed) ||
-          w.meaning.toLowerCase().includes(trimmed)
-        );
-      })
-      .sort((a, b) => b.createdAt - a.createdAt);
+    if (!trimmed && !star && !folderId) {
+      return this.words.slice();
+    }
+    return this.words.filter((w) => {
+      if (star && w.star !== star) return false;
+      if (folderId === UNASSIGNED_FOLDER_FILTER) {
+        if (w.folderId !== null) return false;
+      } else if (folderId) {
+        if (w.folderId !== folderId) return false;
+      }
+      if (!trimmed) return true;
+      return (
+        w.word.toLowerCase().includes(trimmed) ||
+        w.meaning.toLowerCase().includes(trimmed)
+      );
+    });
   }
 
   async getStats(): Promise<WordStats> {
-    const stats: WordStats = { total: 0, star1: 0, star2: 0, star3: 0 };
+    const stats: WordStats = { total: this.words.length, star1: 0, star2: 0, star3: 0 };
     for (const w of this.words) {
-      stats.total += 1;
       if (w.star === 1) stats.star1 += 1;
       else if (w.star === 2) stats.star2 += 1;
       else if (w.star === 3) stats.star3 += 1;
@@ -318,9 +395,13 @@ export class WebWordRepository implements WordRepository {
     const startOfToday = new Date(now);
     startOfToday.setHours(0, 0, 0, 0);
     const startMs = startOfToday.getTime();
-    return this.words.filter(
-      (w) => w.lastReviewedAt !== null && w.lastReviewedAt >= startMs
-    ).length;
+    let count = 0;
+    for (const w of this.words) {
+      if (w.lastReviewedAt !== null && w.lastReviewedAt >= startMs) {
+        count += 1;
+      }
+    }
+    return count;
   }
 
   async create(input: CreateWordInput): Promise<Word> {
@@ -346,7 +427,9 @@ export class WebWordRepository implements WordRepository {
       updatedAt: now,
     };
     this.words.unshift(created);
-    this.persistWords();
+    this.wordById.set(created.id, created);
+    this.revision += 1;
+    this.flushPersistWords(true);
     return created;
   }
 
@@ -368,23 +451,31 @@ export class WebWordRepository implements WordRepository {
       updatedAt: Date.now(),
     };
     this.words[idx] = updated;
-    this.persistWords();
+    this.wordById.set(id, updated);
+    this.revision += 1;
+    this.flushPersistWords(true);
     return updated;
   }
 
   async updateStar(id: string, star: StarLevel): Promise<void> {
     const idx = this.words.findIndex((w) => w.id === id);
     if (idx !== -1) {
-      this.words[idx] = { ...this.words[idx], star, updatedAt: Date.now() };
-      this.persistWords();
+      const updated = { ...this.words[idx], star, updatedAt: Date.now() };
+      this.words[idx] = updated;
+      this.wordById.set(id, updated);
+      this.revision += 1;
+      this.schedulePersistWords();
     }
   }
 
   async moveToFolder(id: string, folderId: string | null): Promise<void> {
     const idx = this.words.findIndex((w) => w.id === id);
     if (idx !== -1) {
-      this.words[idx] = { ...this.words[idx], folderId, updatedAt: Date.now() };
-      this.persistWords();
+      const updated = { ...this.words[idx], folderId, updatedAt: Date.now() };
+      this.words[idx] = updated;
+      this.wordById.set(id, updated);
+      this.revision += 1;
+      this.schedulePersistWords();
     }
   }
 
@@ -394,12 +485,15 @@ export class WebWordRepository implements WordRepository {
     this.words = this.words.map((w) => {
       if (!w.folderId) {
         moved += 1;
-        return { ...w, folderId, updatedAt: now };
+        const updated = { ...w, folderId, updatedAt: now };
+        this.wordById.set(w.id, updated);
+        return updated;
       }
       return w;
     });
     if (moved > 0) {
-      this.persistWords();
+      this.revision += 1;
+      this.flushPersistWords(true);
     }
     return moved;
   }
@@ -412,21 +506,24 @@ export class WebWordRepository implements WordRepository {
   ): Promise<void> {
     const idx = this.words.findIndex((w) => w.id === id);
     if (idx !== -1) {
-      this.words[idx] = {
+      const updated = {
         ...this.words[idx],
         reviewCount,
         lastReviewedAt,
         nextReviewAt,
         updatedAt: lastReviewedAt,
       };
-      this.persistWords();
+      this.words[idx] = updated;
+      this.wordById.set(id, updated);
+      this.revision += 1;
+      this.schedulePersistWords();
     }
   }
 
   async recordSwipeOutcome(id: string, outcome: SwipeOutcomeInput): Promise<void> {
     const idx = this.words.findIndex((w) => w.id === id);
     if (idx !== -1) {
-      this.words[idx] = {
+      const updated = {
         ...this.words[idx],
         reviewCount: outcome.reviewCount,
         lapseCount: outcome.lapseCount,
@@ -439,13 +536,18 @@ export class WebWordRepository implements WordRepository {
         fsrsScheduledDays: outcome.fsrsScheduledDays,
         updatedAt: outcome.lastReviewedAt,
       };
-      this.persistWords();
+      this.words[idx] = updated;
+      this.wordById.set(id, updated);
+      this.revision += 1;
+      this.schedulePersistWords();
     }
   }
 
   async delete(id: string): Promise<void> {
     this.words = this.words.filter((w) => w.id !== id);
-    this.persistWords();
+    this.wordById.delete(id);
+    this.revision += 1;
+    this.flushPersistWords(true);
   }
 
   async importWords(words: Word[], mode: ImportMode): Promise<ImportResult> {
@@ -468,7 +570,9 @@ export class WebWordRepository implements WordRepository {
     }
 
     this.words = Array.from(map.values());
-    this.persistWords();
+    this.rebuildWordIndex();
+    this.revision += 1;
+    this.flushPersistWords(true);
     return { imported, skipped };
   }
 }

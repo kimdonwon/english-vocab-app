@@ -2,24 +2,31 @@ import { Article } from '../../domain/models/Article';
 import { ArticleRepository } from '../../domain/ports/ArticleRepository';
 import { SettingsService } from '../../domain/ports/SettingsService';
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const BUNDLED_ARTICLES = require('../../../assets/data/business_articles.json') as Article[];
+let cachedArticles: Article[] | null = null;
+let cachedById: Map<string, Article> | null = null;
+
+function loadBundledArticles(): Article[] {
+  if (cachedArticles) {
+    return cachedArticles;
+  }
+  // 읽기 탭 최초 진입 시점까지 293KB JSON 파싱 지연
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const raw = require('../../../assets/data/business_articles.json') as Article[];
+  cachedArticles = Array.isArray(raw) ? [...raw].sort((a, b) => a.number - b.number) : [];
+  cachedById = new Map(cachedArticles.map((a) => [a.id, a]));
+  return cachedArticles;
+}
 
 export class LocalArticleRepository implements ArticleRepository {
-  private readonly articles: Article[];
-
-  constructor(private readonly settingsService: SettingsService) {
-    this.articles = Array.isArray(BUNDLED_ARTICLES)
-      ? [...BUNDLED_ARTICLES].sort((a, b) => a.number - b.number)
-      : [];
-  }
+  constructor(private readonly settingsService: SettingsService) {}
 
   getAll(): Article[] {
-    return this.articles;
+    return loadBundledArticles();
   }
 
   getById(id: string): Article | null {
-    return this.articles.find((a) => a.id === id) ?? null;
+    loadBundledArticles();
+    return cachedById?.get(id) ?? null;
   }
 
   getReadArticleIds(): string[] {

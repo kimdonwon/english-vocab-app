@@ -1,5 +1,5 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   DailyProgress,
   FolderWithCount,
@@ -13,6 +13,7 @@ import { FolderRepository } from '../../domain/ports/FolderRepository';
 import { SettingsService } from '../../domain/ports/SettingsService';
 import { WordRepository } from '../../domain/ports/WordRepository';
 import {
+  getLocalDateKey,
   getReviewCounts,
   pickNextWord,
   ReviewCounts,
@@ -34,11 +35,6 @@ const EMPTY_PREVIEWS: PreviewWordMap = {
   STAR_2: null,
   STAR_3: null,
 };
-
-function pickLatestWord(pool: Word[]): Word | null {
-  if (pool.length === 0) return null;
-  return pool.reduce((best, cur) => (cur.createdAt > best.createdAt ? cur : best), pool[0]);
-}
 
 export function useHomeStats(
   wordRepository: WordRepository,
@@ -68,6 +64,8 @@ export function useHomeStats(
   const [studyMode, setStudyMode] = useState<StudyMode>('NORMAL');
   const [studyOrder, setStudyOrder] = useState<StudyOrder>('WEIGHTED_RANDOM');
 
+  const lastSignatureRef = useRef<string | null>(null);
+
   const isMeaningFirst = studyMode === 'MEANING_FIRST';
   const isClozeMode = studyMode === 'CLOZE';
 
@@ -79,16 +77,23 @@ export function useHomeStats(
     setStudyMode(enabled ? 'CLOZE' : 'NORMAL');
   }, []);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (force = false) => {
+    const now = Date.now();
+    const dateKey = getLocalDateKey(now);
+    const currentGoal = settingsService.getDailyGoal();
+    const currentBestRush = settingsService.getBestRushScore();
+    const signature = `${wordRepository.getRevision()}|${folderRepository.getRevision()}|${dateKey}|${currentGoal}|${currentBestRush}`;
+
+    if (!force && lastSignatureRef.current === signature) {
+      return;
+    }
+
     try {
-      const [nextStats, todayReviewed, folderData, allWords] = await Promise.all([
-        wordRepository.getStats(),
-        wordRepository.getTodayReviewedCount(),
+      const [folderData, allWords] = await Promise.all([
         folderRepository.getAllWithCounts(),
         wordRepository.getAll(),
       ]);
 
-      const now = Date.now();
       const dailyPool = WordScheduler.resolveDailyRecentPool(
         allWords,
         settingsService.getDailyRecentPool(),
@@ -97,20 +102,49 @@ export function useHomeStats(
       if (dailyPool.didRefresh && dailyPool.snapshot.wordIds.length > 0) {
         settingsService.setDailyRecentPool(dailyPool.snapshot);
       }
-      const nextReviewCounts = getReviewCounts(allWords, now, undefined, dailyPool.words.length);
+
+      const startOfToday = new Date(now);
+      startOfToday.setHours(0, 0, 0, 0);
+      const startOfTodayMs = startOfToday.getTime();
+
+      const nextStats: WordStats = { total: allWords.length, star1: 0, star2: 0, star3: 0 };
+      let todayReviewed = 0;
       let longTerm = 0;
       const star1Pool: Word[] = [];
       const star2Pool: Word[] = [];
       const star3Pool: Word[] = [];
+      let latestAll: Word | null = null;
+      let latest1: Word | null = null;
+      let latest2: Word | null = null;
+      let latest3: Word | null = null;
 
+      // 1-pass 통합 집계
       for (const w of allWords) {
+        if (!latestAll || w.createdAt > latestAll.createdAt) {
+          latestAll = w;
+        }
+        if (w.lastReviewedAt !== null && w.lastReviewedAt >= startOfTodayMs) {
+          todayReviewed += 1;
+        }
         if (w.fsrsStability >= 21 || (w.fsrsState === 0 && w.reviewCount >= 4)) {
           longTerm += 1;
         }
-        if (w.star === 1) star1Pool.push(w);
-        else if (w.star === 2) star2Pool.push(w);
-        else star3Pool.push(w);
+        if (w.star === 1) {
+          nextStats.star1 += 1;
+          star1Pool.push(w);
+          if (!latest1 || w.createdAt > latest1.createdAt) latest1 = w;
+        } else if (w.star === 2) {
+          nextStats.star2 += 1;
+          star2Pool.push(w);
+          if (!latest2 || w.createdAt > latest2.createdAt) latest2 = w;
+        } else {
+          nextStats.star3 += 1;
+          star3Pool.push(w);
+          if (!latest3 || w.createdAt > latest3.createdAt) latest3 = w;
+        }
       }
+
+      const nextReviewCounts = getReviewCounts(allWords, now, undefined, dailyPool.words.length);
 
       setStats(nextStats);
       setFolders(folderData.folders);
@@ -124,16 +158,17 @@ export function useHomeStats(
         STAR_3: pickNextWord(star3Pool, 'STAR_3', [], now),
       });
       setLatestPreviews({
-        ALL_RANDOM: pickLatestWord(allWords),
-        STAR_1: pickLatestWord(star1Pool),
-        STAR_2: pickLatestWord(star2Pool),
-        STAR_3: pickLatestWord(star3Pool),
+        ALL_RANDOM: latestAll,
+        STAR_1: latest1,
+        STAR_2: latest2,
+        STAR_3: latest3,
       });
-      setBestRushScore(settingsService.getBestRushScore());
+      setBestRushScore(currentBestRush);
       setDailyProgress({
         todayReviewed,
-        dailyGoal: settingsService.getDailyGoal(),
+        dailyGoal: currentGoal,
       });
+      lastSignatureRef.current = signature;
     } finally {
       setLoading(false);
     }
@@ -164,6 +199,6 @@ export function useHomeStats(
     isClozeMode,
     setIsMeaningFirst,
     setIsClozeMode,
-    refresh,
+    refresh: () => refresh(true),
   };
 }

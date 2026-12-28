@@ -153,16 +153,37 @@ function normalizeFsrsState(state: State): FsrsState {
   return 0;
 }
 
+const RETRIEVABILITY_BUCKET_MS = 10 * 60 * 1000;
+const MAX_RETRIEVABILITY_CACHE = 4000;
+const retrievabilityCache = new Map<string, number>();
+
 /**
  * 현재 시점에서의 FSRS 인출 확률 R (0.0 ~ 1.0)을 반환한다.
+ * 동일 단어 상태에 대해 10분 단위 버킷 캐싱으로 반복 객체 할당을 방지한다.
  */
 export function getRetrievability(word: Word, now: number = Date.now()): number {
+  if (word.fsrsState === 0 && word.fsrsStability <= 0 && word.reviewCount <= 0 && word.lapseCount <= 0) {
+    return 0;
+  }
+  const bucket = Math.floor(now / RETRIEVABILITY_BUCKET_MS);
+  const cacheKey = `${word.id}|${word.lastReviewedAt ?? 0}|${word.fsrsStability}|${word.fsrsState}|${word.reviewCount}|${word.lapseCount}|${bucket}`;
+  const cached = retrievabilityCache.get(cacheKey);
+  if (cached !== undefined) {
+    return cached;
+  }
+
   const card = wordToFsrsCard(word, now);
   if (card.state === State.New || card.stability <= 0) {
     return 0;
   }
   const ret = fsrsEngine.get_retrievability(card, new Date(now), false);
-  return typeof ret === 'number' && Number.isFinite(ret) ? ret : 0;
+  const safeRet = typeof ret === 'number' && Number.isFinite(ret) ? ret : 0;
+
+  if (retrievabilityCache.size >= MAX_RETRIEVABILITY_CACHE) {
+    retrievabilityCache.clear();
+  }
+  retrievabilityCache.set(cacheKey, safeRet);
+  return safeRet;
 }
 
 /**

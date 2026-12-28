@@ -21,7 +21,16 @@ function mapRowToFolder(row: FolderDbRow): Folder {
 }
 
 export class SqliteFolderRepository implements FolderRepository {
-  constructor(private readonly db: SQLite.SQLiteDatabase) {}
+  private revision = 0;
+
+  constructor(
+    private readonly db: SQLite.SQLiteDatabase,
+    private readonly onWordsMutated?: () => void
+  ) {}
+
+  getRevision(): number {
+    return this.revision;
+  }
 
   async getAllWithCounts(): Promise<{ folders: FolderWithCount[]; unassignedCount: number }> {
     const rows = await this.db.getAllAsync<
@@ -36,7 +45,7 @@ export class SqliteFolderRepository implements FolderRepository {
       ORDER BY f.created_at ASC;
     `);
     const unassignedRow = await this.db.getFirstAsync<{ count: number }>(
-      'SELECT COUNT(*) as count FROM words WHERE folder_id IS NULL;'
+      "SELECT COUNT(*) as count FROM words WHERE folder_id IS NULL OR folder_id = '';"
     );
 
     return {
@@ -70,6 +79,7 @@ export class SqliteFolderRepository implements FolderRepository {
       'INSERT INTO folders (id, name, created_at, updated_at) VALUES (?, ?, ?, ?);',
       [folder.id, folder.name, folder.createdAt, folder.updatedAt]
     );
+    this.revision += 1;
     return folder;
   }
 
@@ -87,6 +97,7 @@ export class SqliteFolderRepository implements FolderRepository {
       'UPDATE folders SET name = ?, updated_at = ? WHERE id = ?;',
       [updated.name, updated.updatedAt, id]
     );
+    this.revision += 1;
     return updated;
   }
 
@@ -95,6 +106,8 @@ export class SqliteFolderRepository implements FolderRepository {
       await this.db.runAsync('UPDATE words SET folder_id = NULL WHERE folder_id = ?;', [id]);
       await this.db.runAsync('DELETE FROM folders WHERE id = ?;', [id]);
     });
+    this.revision += 1;
+    this.onWordsMutated?.();
   }
 
   async importFolders(folders: Folder[], mode: ImportMode): Promise<void> {
@@ -114,5 +127,6 @@ export class SqliteFolderRepository implements FolderRepository {
         await stmt.finalizeAsync();
       }
     });
+    this.revision += 1;
   }
 }

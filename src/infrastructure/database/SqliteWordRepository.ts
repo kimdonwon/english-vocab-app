@@ -47,7 +47,7 @@ function mapRowToWord(row: WordDbRow): Word {
   const star: StarLevel = row.star === 2 || row.star === 3 ? row.star : 1;
   return {
     id: row.id,
-    folderId: row.folder_id ?? null,
+    folderId: row.folder_id && row.folder_id.length > 0 ? row.folder_id : null,
     word: row.word,
     meaning: row.meaning,
     exampleEn: row.example_en,
@@ -68,111 +68,142 @@ function mapRowToWord(row: WordDbRow): Word {
 }
 
 export class SqliteWordRepository implements WordRepository {
+  private cachedWords: Word[] | null = null;
+  private cachedById = new Map<string, Word>();
+  private loadPromise: Promise<Word[]> | null = null;
+  private revision = 0;
+
   constructor(private readonly db: SQLite.SQLiteDatabase) {}
 
+  getRevision(): number {
+    return this.revision;
+  }
+
+  invalidateCache(): void {
+    this.cachedWords = null;
+    this.cachedById.clear();
+    this.loadPromise = null;
+    this.revision += 1;
+  }
+
+  private async ensureLoaded(): Promise<Word[]> {
+    if (this.cachedWords) {
+      return this.cachedWords;
+    }
+    if (!this.loadPromise) {
+      this.loadPromise = this.db
+        .getAllAsync<WordDbRow>('SELECT * FROM words ORDER BY created_at DESC;')
+        .then((rows) => {
+          const list = rows.map(mapRowToWord);
+          const map = new Map<string, Word>();
+          for (const w of list) {
+            map.set(w.id, w);
+          }
+          this.cachedWords = list;
+          this.cachedById = map;
+          return list;
+        })
+        .finally(() => {
+          this.loadPromise = null;
+        });
+    }
+    return this.loadPromise;
+  }
+
+  private patchCachedWord(id: string, updater: (prev: Word) => Word): void {
+    if (!this.cachedWords) return;
+    const prev = this.cachedById.get(id);
+    if (!prev) return;
+    const next = updater(prev);
+    this.cachedById.set(id, next);
+    const idx = this.cachedWords.findIndex((w) => w.id === id);
+    if (idx !== -1) {
+      this.cachedWords[idx] = next;
+    }
+  }
+
   async getAll(): Promise<Word[]> {
-    const rows = await this.db.getAllAsync<WordDbRow>(
-      'SELECT * FROM words ORDER BY created_at DESC;'
-    );
-    return rows.map(mapRowToWord);
+    const list = await this.ensureLoaded();
+    return list.slice();
   }
 
   async getByFilter(filter: StudyFilter, folderId?: string): Promise<Word[]> {
-    const clauses: string[] = [];
-    const params: (string | number)[] = [];
-
-    if (filter !== 'ALL_RANDOM') {
-      const starVal: StarLevel = filter === 'STAR_1' ? 1 : filter === 'STAR_2' ? 2 : 3;
-      clauses.push('star = ?');
-      params.push(starVal);
+    const list = await this.ensureLoaded();
+    if (filter === 'ALL_RANDOM' && !folderId) {
+      return list.slice();
     }
+    const targetStar: StarLevel | null =
+      filter === 'STAR_1' ? 1 : filter === 'STAR_2' ? 2 : filter === 'STAR_3' ? 3 : null;
 
-    if (folderId === UNASSIGNED_FOLDER_FILTER) {
-      clauses.push('folder_id IS NULL');
-    } else if (folderId) {
-      clauses.push('folder_id = ?');
-      params.push(folderId);
-    }
-
-    const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
-    const rows = await this.db.getAllAsync<WordDbRow>(
-      `SELECT * FROM words ${where} ORDER BY created_at DESC;`,
-      params
-    );
-    return rows.map(mapRowToWord);
+    return list.filter((w) => {
+      if (targetStar !== null && w.star !== targetStar) return false;
+      if (folderId === UNASSIGNED_FOLDER_FILTER) {
+        if (w.folderId !== null) return false;
+      } else if (folderId) {
+        if (w.folderId !== folderId) return false;
+      }
+      return true;
+    });
   }
 
   async getById(id: string): Promise<Word | null> {
-    const row = await this.db.getFirstAsync<WordDbRow>(
-      'SELECT * FROM words WHERE id = ?;',
-      [id]
-    );
-    return row ? mapRowToWord(row) : null;
+    await this.ensureLoaded();
+    return this.cachedById.get(id) ?? null;
   }
 
   async findByWord(word: string): Promise<Word | null> {
-    const trimmed = word.trim();
+    const trimmed = word.trim().toLowerCase();
     if (!trimmed) {
       return null;
     }
-    const row = await this.db.getFirstAsync<WordDbRow>(
-      'SELECT * FROM words WHERE word = ? COLLATE NOCASE LIMIT 1;',
-      [trimmed]
-    );
-    return row ? mapRowToWord(row) : null;
+    const list = await this.ensureLoaded();
+    return list.find((w) => w.word.trim().toLowerCase() === trimmed) ?? null;
   }
 
   async search(query: string, star?: StarLevel, folderId?: string): Promise<Word[]> {
-    const trimmed = query.trim();
-    const clauses: string[] = [];
-    const params: (string | number)[] = [];
-
-    if (star) {
-      clauses.push('star = ?');
-      params.push(star);
+    const list = await this.ensureLoaded();
+    const trimmed = query.trim().toLowerCase();
+    if (!trimmed && !star && !folderId) {
+      return list.slice();
     }
-    if (folderId === UNASSIGNED_FOLDER_FILTER) {
-      clauses.push('folder_id IS NULL');
-    } else if (folderId) {
-      clauses.push('folder_id = ?');
-      params.push(folderId);
-    }
-    if (trimmed) {
-      const pattern = `%${trimmed}%`;
-      clauses.push('(word LIKE ? COLLATE NOCASE OR meaning LIKE ?)');
-      params.push(pattern, pattern);
-    }
-
-    const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
-    const rows = await this.db.getAllAsync<WordDbRow>(
-      `SELECT * FROM words ${where} ORDER BY created_at DESC;`,
-      params
-    );
-    return rows.map(mapRowToWord);
+    return list.filter((w) => {
+      if (star && w.star !== star) return false;
+      if (folderId === UNASSIGNED_FOLDER_FILTER) {
+        if (w.folderId !== null) return false;
+      } else if (folderId) {
+        if (w.folderId !== folderId) return false;
+      }
+      if (!trimmed) return true;
+      return (
+        w.word.toLowerCase().includes(trimmed) ||
+        w.meaning.toLowerCase().includes(trimmed)
+      );
+    });
   }
 
   async getStats(): Promise<WordStats> {
-    const rows = await this.db.getAllAsync<{ star: number; count: number }>(
-      'SELECT star, COUNT(*) as count FROM words GROUP BY star;'
-    );
-    const stats: WordStats = { total: 0, star1: 0, star2: 0, star3: 0 };
-    for (const row of rows) {
-      if (row.star === 1) stats.star1 = row.count;
-      else if (row.star === 2) stats.star2 = row.count;
-      else if (row.star === 3) stats.star3 = row.count;
-      stats.total += row.count;
+    const list = await this.ensureLoaded();
+    const stats: WordStats = { total: list.length, star1: 0, star2: 0, star3: 0 };
+    for (const w of list) {
+      if (w.star === 1) stats.star1 += 1;
+      else if (w.star === 2) stats.star2 += 1;
+      else if (w.star === 3) stats.star3 += 1;
     }
     return stats;
   }
 
   async getTodayReviewedCount(now: number = Date.now()): Promise<number> {
+    const list = await this.ensureLoaded();
     const startOfToday = new Date(now);
     startOfToday.setHours(0, 0, 0, 0);
-    const row = await this.db.getFirstAsync<{ count: number }>(
-      'SELECT COUNT(*) as count FROM words WHERE last_reviewed_at >= ?;',
-      [startOfToday.getTime()]
-    );
-    return row?.count ?? 0;
+    const startMs = startOfToday.getTime();
+    let count = 0;
+    for (const w of list) {
+      if (w.lastReviewedAt !== null && w.lastReviewedAt >= startMs) {
+        count += 1;
+      }
+    }
+    return count;
   }
 
   async create(input: CreateWordInput): Promise<Word> {
@@ -221,6 +252,11 @@ export class SqliteWordRepository implements WordRepository {
         word.updatedAt,
       ]
     );
+    if (this.cachedWords) {
+      this.cachedWords.unshift(word);
+      this.cachedById.set(word.id, word);
+    }
+    this.revision += 1;
     return word;
   }
 
@@ -259,28 +295,48 @@ export class SqliteWordRepository implements WordRepository {
         id,
       ]
     );
+    this.patchCachedWord(id, () => updated);
+    this.revision += 1;
     return updated;
   }
 
   async updateStar(id: string, star: StarLevel): Promise<void> {
+    const now = Date.now();
     await this.db.runAsync(
       'UPDATE words SET star = ?, updated_at = ? WHERE id = ?;',
-      [star, Date.now(), id]
+      [star, now, id]
     );
+    this.patchCachedWord(id, (prev) => ({ ...prev, star, updatedAt: now }));
+    this.revision += 1;
   }
 
   async moveToFolder(id: string, folderId: string | null): Promise<void> {
+    const now = Date.now();
     await this.db.runAsync(
       'UPDATE words SET folder_id = ?, updated_at = ? WHERE id = ?;',
-      [folderId, Date.now(), id]
+      [folderId, now, id]
     );
+    this.patchCachedWord(id, (prev) => ({ ...prev, folderId, updatedAt: now }));
+    this.revision += 1;
   }
 
   async moveUnassignedToFolder(folderId: string): Promise<number> {
+    const now = Date.now();
     const result = await this.db.runAsync(
       "UPDATE words SET folder_id = ?, updated_at = ? WHERE folder_id IS NULL OR folder_id = '';",
-      [folderId, Date.now()]
+      [folderId, now]
     );
+    if (this.cachedWords) {
+      for (let i = 0; i < this.cachedWords.length; i++) {
+        const w = this.cachedWords[i];
+        if (!w.folderId) {
+          const updated = { ...w, folderId, updatedAt: now };
+          this.cachedWords[i] = updated;
+          this.cachedById.set(w.id, updated);
+        }
+      }
+    }
+    this.revision += 1;
     return result.changes ?? 0;
   }
 
@@ -296,6 +352,14 @@ export class SqliteWordRepository implements WordRepository {
        WHERE id = ?;`,
       [reviewCount, lastReviewedAt, nextReviewAt, lastReviewedAt, id]
     );
+    this.patchCachedWord(id, (prev) => ({
+      ...prev,
+      reviewCount,
+      lastReviewedAt,
+      nextReviewAt,
+      updatedAt: lastReviewedAt,
+    }));
+    this.revision += 1;
   }
 
   async recordSwipeOutcome(id: string, outcome: SwipeOutcomeInput): Promise<void> {
@@ -320,10 +384,29 @@ export class SqliteWordRepository implements WordRepository {
         id,
       ]
     );
+    this.patchCachedWord(id, (prev) => ({
+      ...prev,
+      reviewCount: outcome.reviewCount,
+      lapseCount: outcome.lapseCount,
+      lastReviewedAt: outcome.lastReviewedAt,
+      nextReviewAt: outcome.nextReviewAt,
+      star: outcome.star,
+      fsrsStability: outcome.fsrsStability,
+      fsrsDifficulty: outcome.fsrsDifficulty,
+      fsrsState: outcome.fsrsState,
+      fsrsScheduledDays: outcome.fsrsScheduledDays,
+      updatedAt: outcome.lastReviewedAt,
+    }));
+    this.revision += 1;
   }
 
   async delete(id: string): Promise<void> {
     await this.db.runAsync('DELETE FROM words WHERE id = ?;', [id]);
+    if (this.cachedWords) {
+      this.cachedWords = this.cachedWords.filter((w) => w.id !== id);
+      this.cachedById.delete(id);
+    }
+    this.revision += 1;
   }
 
   async importWords(words: Word[], mode: ImportMode): Promise<ImportResult> {
@@ -380,6 +463,7 @@ export class SqliteWordRepository implements WordRepository {
       }
     });
 
+    this.invalidateCache();
     return { imported, skipped };
   }
 }

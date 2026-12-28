@@ -68,7 +68,8 @@ export function useRushGame({
   const [totalReactionMs, setTotalReactionMs] = useState(0);
   const [currentQuestion, setCurrentQuestion] = useState<RushQuestion | null>(null);
   const [limitMs, setLimitMs] = useState(getRushTier(0).limitMs);
-  const [remainingMs, setRemainingMs] = useState(getRushTier(0).limitMs);
+  const [roundStartAt, setRoundStartAt] = useState<number>(() => Date.now());
+  const [isDangerTime, setIsDangerTime] = useState(false);
   const [feedback, setFeedback] = useState<RushFeedback | null>(null);
   const [hitEvent, setHitEvent] = useState<RushHitEvent | null>(null);
   const [missedWords, setMissedWords] = useState<Word[]>([]);
@@ -100,10 +101,12 @@ export function useRushGame({
     recentSidesRef.current = [...recentSidesRef.current.slice(-5), q.correctSide];
 
     const tier = getRushTier(nextCombo);
-    roundStartRef.current = Date.now();
+    const startedAt = Date.now();
+    roundStartRef.current = startedAt;
     setRound(nextRoundNum);
     setLimitMs(tier.limitMs);
-    setRemainingMs(tier.limitMs);
+    setRoundStartAt(startedAt);
+    setIsDangerTime(false);
     setCurrentQuestion(q);
     setFeedback(null);
     setPhase('PLAYING');
@@ -291,18 +294,23 @@ export function useRushGame({
       return;
     }
 
-    const interval = setInterval(() => {
-      const elapsed = Date.now() - roundStartRef.current;
-      const nextRem = Math.max(0, limitMs - elapsed);
-      setRemainingMs(nextRem);
-      if (nextRem <= 0) {
-        clearInterval(interval);
-        handleMiss('timeout');
-      }
-    }, 50);
+    const elapsed = Math.max(0, Date.now() - roundStartRef.current);
+    const remaining = Math.max(0, limitMs - elapsed);
+    const dangerDelay = Math.max(0, Math.round(limitMs * 0.68) - elapsed);
 
-    return () => clearInterval(interval);
-  }, [phase, currentQuestion, limitMs, handleMiss]);
+    const dangerTimer = setTimeout(() => {
+      setIsDangerTime(true);
+    }, dangerDelay);
+
+    const timeoutTimer = setTimeout(() => {
+      handleMiss('timeout');
+    }, remaining);
+
+    return () => {
+      clearTimeout(dangerTimer);
+      clearTimeout(timeoutTimer);
+    };
+  }, [phase, currentQuestion, limitMs, roundStartAt, handleMiss]);
 
   const submitAnswer = useCallback(
     (chosenSide: ChoiceSide) => {
@@ -397,7 +405,8 @@ export function useRushGame({
     tier,
     currentQuestion,
     limitMs,
-    remainingMs,
+    roundStartAt,
+    isDangerTime,
     feedback,
     hitEvent,
     missedWords,

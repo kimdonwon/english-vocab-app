@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -95,6 +95,48 @@ function LifeDot({ alive, activeColor, inactiveColor, inactiveBorder }: LifeDotP
   );
 }
 
+interface RushTimerTextProps {
+  roundStartAt: number;
+  limitMs: number;
+  paused: boolean;
+  color: string;
+}
+
+/**
+ * 7.0s 카운트다운 숫자만 독립적으로 갱신하는 초소형 컴포넌트.
+ * RushGameScreen 본체(1,185줄)가 50ms마다 리렌더되는 병목을 차단한다.
+ */
+const RushTimerText = React.memo(function RushTimerText({
+  roundStartAt,
+  limitMs,
+  paused,
+  color,
+}: RushTimerTextProps) {
+  const [displayMs, setDisplayMs] = useState(limitMs);
+
+  useEffect(() => {
+    const computeRemaining = () => Math.max(0, limitMs - (Date.now() - roundStartAt));
+    setDisplayMs(computeRemaining());
+    if (paused) {
+      return;
+    }
+    const id = setInterval(() => {
+      const next = computeRemaining();
+      setDisplayMs(next);
+      if (next <= 0) {
+        clearInterval(id);
+      }
+    }, 100);
+    return () => clearInterval(id);
+  }, [roundStartAt, limitMs, paused]);
+
+  return (
+    <Text style={[typography.monoNumber, { color }]}>
+      {(displayMs / 1000).toFixed(1)}s
+    </Text>
+  );
+});
+
 export function RushGameScreen({
   wordRepository,
   articleRepository,
@@ -128,7 +170,8 @@ export function RushGameScreen({
     tier,
     currentQuestion,
     limitMs,
-    remainingMs,
+    roundStartAt,
+    isDangerTime,
     feedback,
     hitEvent,
     missedWords,
@@ -159,8 +202,6 @@ export function RushGameScreen({
   const fuseProgress = useSharedValue(1);
   const fuseTrackWidth = useSharedValue(0);
   const fusePulseOpacity = useSharedValue(1);
-
-  const isDangerTime = limitMs > 0 && remainingMs / limitMs < 0.32;
 
   useEffect(() => {
     if (phase === 'FEEDBACK' && feedback && !feedback.correct) {
@@ -592,14 +633,12 @@ export function RushGameScreen({
         {/* LED 퓨즈 타이머 + 콤보 배지 */}
         <View style={styles.timerSection}>
           <View style={styles.timerMetaRow}>
-            <Text
-              style={[
-                typography.monoNumber,
-                { color: isDangerTime ? colors.danger : colors.textSecondary },
-              ]}
-            >
-              {(remainingMs / 1000).toFixed(1)}s
-            </Text>
+            <RushTimerText
+              roundStartAt={roundStartAt}
+              limitMs={limitMs}
+              paused={phase !== 'PLAYING'}
+              color={isDangerTime ? colors.danger : colors.textSecondary}
+            />
             <Animated.View
               style={[
                 styles.comboBadge,

@@ -267,54 +267,107 @@ function findSentenceAt(
   return bounds[0]?.sentence ?? '';
 }
 
-interface RawChunk {
+interface PreParsedChunk {
   text: string;
+  lower: string;
   start: number;
   end: number;
   isWord: boolean;
+  isWhitespaceOnly: boolean;
+  sentenceEn: string;
+  lemmaCandidates: string[];
 }
 
-/**
- * 영어 문단을 인라인 탭 가능한 단어/숙어/구두점 토큰으로 분할한다.
- */
-export function tokenizeParagraph(
-  enText: string,
-  koText: string,
-  index: WordLookupIndex
-): ParagraphToken[] {
+const MAX_PARSED_PARAGRAPH_CACHE = 500;
+const parsedParagraphCache = new Map<string, PreParsedChunk[]>();
+
+function getPreParsedParagraph(enText: string): PreParsedChunk[] {
+  const cached = parsedParagraphCache.get(enText);
+  if (cached) {
+    return cached;
+  }
+
   const sentenceBounds = getSentenceBounds(enText);
-  const rawChunks: RawChunk[] = [];
+  const chunks: PreParsedChunk[] = [];
   const wordRegex = /[A-Za-z]+(?:['’-][A-Za-z]+)*/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
 
   while ((match = wordRegex.exec(enText)) !== null) {
     if (match.index > lastIndex) {
-      rawChunks.push({
-        text: enText.slice(lastIndex, match.index),
+      const gap = enText.slice(lastIndex, match.index);
+      chunks.push({
+        text: gap,
+        lower: '',
         start: lastIndex,
         end: match.index,
         isWord: false,
+        isWhitespaceOnly: /^\s+$/.test(gap),
+        sentenceEn: '',
+        lemmaCandidates: [],
       });
     }
-    rawChunks.push({
-      text: match[0],
+    const wordText = match[0];
+    chunks.push({
+      text: wordText,
+      lower: wordText.toLowerCase(),
       start: match.index,
-      end: match.index + match[0].length,
+      end: match.index + wordText.length,
       isWord: true,
+      isWhitespaceOnly: false,
+      sentenceEn: findSentenceAt(sentenceBounds, match.index),
+      lemmaCandidates: generateLemmaCandidates(wordText),
     });
-    lastIndex = match.index + match[0].length;
+    lastIndex = match.index + wordText.length;
   }
 
   if (lastIndex < enText.length) {
-    rawChunks.push({
-      text: enText.slice(lastIndex),
+    const tail = enText.slice(lastIndex);
+    chunks.push({
+      text: tail,
+      lower: '',
       start: lastIndex,
       end: enText.length,
       isWord: false,
+      isWhitespaceOnly: /^\s+$/.test(tail),
+      sentenceEn: '',
+      lemmaCandidates: [],
     });
   }
 
+  if (parsedParagraphCache.size >= MAX_PARSED_PARAGRAPH_CACHE) {
+    parsedParagraphCache.clear();
+  }
+  parsedParagraphCache.set(enText, chunks);
+  return chunks;
+}
+
+function matchSingleFromCandidates(
+  candidates: string[],
+  index: WordLookupIndex
+): DuplicateCheckResult | null {
+  for (let i = 0; i < candidates.length; i++) {
+    const hit = index.singleWords.get(candidates[i]);
+    if (hit) {
+      return {
+        matchedWord: hit,
+        matchType: i === 0 ? 'exact' : 'lemma',
+      };
+    }
+  }
+  return null;
+}
+
+/**
+ * 영어 문단을 인라인 탭 가능한 단어/숙어/구두점 토큰으로 분할한다.
+ * 문장 경계·단어 분리·원형 후보는 캐시된 사전 파싱 결과를 재사용한다.
+ */
+export function tokenizeParagraph(
+  enText: string,
+  koText: string,
+  index: WordLookupIndex
+): ParagraphToken[] {
+  const rawChunks = getPreParsedParagraph(enText);
   const tokens: ParagraphToken[] = [];
   let i = 0;
 
@@ -333,32 +386,25 @@ export function tokenizeParagraph(
       continue;
     }
 
-    const sentenceEn = findSentenceAt(sentenceBounds, cur.start);
-
     // 숙어 우선 매칭 (예: cur + ' ' + word + ...)
     let matchedPhraseSpanEndChunk = -1;
     let matchedPhraseWord: Word | null = null;
 
     if (index.maxPhraseWords > 1) {
-      const collectedWords: string[] = [cur.text.toLowerCase()];
+      let phraseKey = cur.lower;
       let scanIdx = i;
       let wordCount = 1;
 
       while (wordCount < index.maxPhraseWords && scanIdx + 2 < rawChunks.length) {
         const spaceChunk = rawChunks[scanIdx + 1];
         const nextWordChunk = rawChunks[scanIdx + 2];
-        if (!spaceChunk || !nextWordChunk || spaceChunk.isWord || !nextWordChunk.isWord) {
+        if (!spaceChunk.isWhitespaceOnly || !nextWordChunk.isWord) {
           break;
         }
-        // 단어 사이에 단일 공백만 있을 때 숙어 후보로 이어붙임
-        if (!/^\s+$/.test(spaceChunk.text)) {
-          break;
-        }
-        collectedWords.push(nextWordChunk.text.toLowerCase());
+        phraseKey = `${phraseKey} ${nextWordChunk.lower}`;
         wordCount += 1;
         scanIdx += 2;
 
-        const phraseKey = collectedWords.join(' ');
         const hit = index.phrases.get(phraseKey);
         if (hit) {
           matchedPhraseWord = hit;
@@ -372,7 +418,7 @@ export function tokenizeParagraph(
       tokens.push({
         text: spanText,
         isWord: true,
-        sentenceEn,
+        sentenceEn: cur.sentenceEn,
         sentenceKo: koText,
         matchedWord: matchedPhraseWord,
         matchType:
@@ -384,11 +430,11 @@ export function tokenizeParagraph(
       continue;
     }
 
-    const dup = findDuplicateWord(cur.text, index);
+    const dup = matchSingleFromCandidates(cur.lemmaCandidates, index);
     tokens.push({
       text: cur.text,
       isWord: true,
-      sentenceEn,
+      sentenceEn: cur.sentenceEn,
       sentenceKo: koText,
       matchedWord: dup?.matchedWord ?? null,
       matchType: dup?.matchType ?? null,
@@ -401,6 +447,7 @@ export function tokenizeParagraph(
 
 /**
  * 아티클 본문 전체에 포함된 내 단어장 단어 수 및 우선 복습(★3/Leech) 단어 수를 집계한다.
+ * 토큰 객체 할당 없이 사전 파싱된 청크를 직접 스캔하여 고속 집계한다.
  */
 export function countArticleWordMatches(
   article: Article,
@@ -409,15 +456,61 @@ export function countArticleWordMatches(
   const matchedIds = new Set<string>();
   const priorityIds = new Set<string>();
 
+  const recordHit = (w: Word) => {
+    matchedIds.add(w.id);
+    if (w.star === 3 || w.lapseCount >= 3) {
+      priorityIds.add(w.id);
+    }
+  };
+
   for (const p of article.paragraphs) {
-    const tokens = tokenizeParagraph(p.en, p.ko, index);
-    for (const t of tokens) {
-      if (t.matchedWord) {
-        matchedIds.add(t.matchedWord.id);
-        if (t.matchedWord.star === 3 || t.matchedWord.lapseCount >= 3) {
-          priorityIds.add(t.matchedWord.id);
+    const rawChunks = getPreParsedParagraph(p.en);
+    let i = 0;
+
+    while (i < rawChunks.length) {
+      const cur = rawChunks[i];
+      if (!cur.isWord) {
+        i += 1;
+        continue;
+      }
+
+      let matchedPhraseSpanEndChunk = -1;
+      let matchedPhraseWord: Word | null = null;
+
+      if (index.maxPhraseWords > 1) {
+        let phraseKey = cur.lower;
+        let scanIdx = i;
+        let wordCount = 1;
+
+        while (wordCount < index.maxPhraseWords && scanIdx + 2 < rawChunks.length) {
+          const spaceChunk = rawChunks[scanIdx + 1];
+          const nextWordChunk = rawChunks[scanIdx + 2];
+          if (!spaceChunk.isWhitespaceOnly || !nextWordChunk.isWord) {
+            break;
+          }
+          phraseKey = `${phraseKey} ${nextWordChunk.lower}`;
+          wordCount += 1;
+          scanIdx += 2;
+
+          const hit = index.phrases.get(phraseKey);
+          if (hit) {
+            matchedPhraseWord = hit;
+            matchedPhraseSpanEndChunk = scanIdx;
+          }
         }
       }
+
+      if (matchedPhraseWord && matchedPhraseSpanEndChunk > i) {
+        recordHit(matchedPhraseWord);
+        i = matchedPhraseSpanEndChunk + 1;
+        continue;
+      }
+
+      const dup = matchSingleFromCandidates(cur.lemmaCandidates, index);
+      if (dup) {
+        recordHit(dup.matchedWord);
+      }
+      i += 1;
     }
   }
 

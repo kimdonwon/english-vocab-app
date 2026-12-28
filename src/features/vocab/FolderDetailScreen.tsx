@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from 'expo-router';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   FlatList,
@@ -61,6 +61,7 @@ export function FolderDetailScreen({
   const bottomOffset = useSafeBottomOffset(6);
   const isUnassignedFolder = folderId === UNASSIGNED_FOLDER_FILTER;
   const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [words, setWords] = useState<Word[]>([]);
   const [folders, setFolders] = useState<FolderWithCount[]>([]);
   const [unassignedTotal, setUnassignedTotal] = useState(0);
@@ -72,20 +73,39 @@ export function FolderDetailScreen({
   const [moveTargetWord, setMoveTargetWord] = useState<Word | null>(null);
   const [bulkMoveUnassignedOpen, setBulkMoveUnassignedOpen] = useState(false);
 
+  const lastLoadSigRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!query.trim()) {
+      setDebouncedQuery('');
+      return;
+    }
+    const timer = setTimeout(() => {
+      setDebouncedQuery(query);
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [query]);
+
   const loadWords = useCallback(async () => {
-    setLoading(true);
+    const signature = `${wordRepository.getRevision()}|${folderRepository.getRevision()}|${debouncedQuery}|${folderId}`;
+    if (lastLoadSigRef.current === signature) {
+      return;
+    }
+
+    setLoading((prev) => (lastLoadSigRef.current === null ? prev : false));
     try {
       const [list, folderRes] = await Promise.all([
-        wordRepository.search(query, undefined, folderId),
+        wordRepository.search(debouncedQuery, undefined, folderId),
         folderRepository.getAllWithCounts(),
       ]);
       setWords(list);
       setFolders(folderRes.folders);
       setUnassignedTotal(folderRes.unassignedCount);
+      lastLoadSigRef.current = signature;
     } finally {
       setLoading(false);
     }
-  }, [wordRepository, folderRepository, query, folderId]);
+  }, [wordRepository, folderRepository, debouncedQuery, folderId]);
 
   useFocusEffect(
     useCallback(() => {
@@ -435,6 +455,10 @@ export function FolderDetailScreen({
             renderItem={renderItem}
             contentContainerStyle={styles.listContent}
             showsVerticalScrollIndicator={false}
+            initialNumToRender={12}
+            maxToRenderPerBatch={10}
+            windowSize={5}
+            removeClippedSubviews={Platform.OS === 'android'}
           />
         )}
 

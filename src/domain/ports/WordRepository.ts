@@ -30,6 +30,7 @@ export interface SwipeOutcomeInput {
 export const UNASSIGNED_FOLDER_FILTER = '__UNASSIGNED__';
 
 export interface WordRepository {
+  getRevision(): number;
   getAll(): Promise<Word[]>;
   getByFilter(filter: StudyFilter, folderId?: string): Promise<Word[]>;
   getById(id: string): Promise<Word | null>;

@@ -1,5 +1,5 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Article, ArticleCategory, ArticleMatchSummary } from '../../domain/models/Article';
 import { Word } from '../../domain/models/Word';
 import { ArticleRepository } from '../../domain/ports/ArticleRepository';
@@ -25,11 +25,29 @@ export function useReaderList(
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [loading, setLoading] = useState(true);
 
+  const lastWordRevRef = useRef<number>(-1);
+
   const loadData = useCallback(async () => {
     try {
+      const nextReadIds = articleRepository.getReadArticleIds();
+      setReadIds((prev) => {
+        if (
+          prev.length === nextReadIds.length &&
+          prev.every((id, idx) => id === nextReadIds[idx])
+        ) {
+          return prev;
+        }
+        return nextReadIds;
+      });
+
+      const currentRev = wordRepository.getRevision();
+      if (lastWordRevRef.current === currentRev) {
+        return;
+      }
+
       const allWords = await wordRepository.getAll();
+      lastWordRevRef.current = currentRev;
       setWords(allWords);
-      setReadIds(articleRepository.getReadArticleIds());
     } finally {
       setLoading(false);
     }
@@ -43,15 +61,27 @@ export function useReaderList(
 
   const articles = useMemo(() => articleRepository.getAll(), [articleRepository]);
 
-  const items: ArticleListItem[] = useMemo(() => {
+  // 단어장이 변할 때만 30편 매칭 요약 재집계 (읽음 체크 변경 시 재연산 없음)
+  const summaryByArticleId = useMemo(() => {
     const index = buildWordLookupIndex(words);
+    const map = new Map<string, ArticleMatchSummary>();
+    for (const article of articles) {
+      map.set(article.id, countArticleWordMatches(article, index));
+    }
+    return map;
+  }, [articles, words]);
+
+  const items: ArticleListItem[] = useMemo(() => {
     const readSet = new Set(readIds);
     return articles.map((article) => ({
       article,
       isRead: readSet.has(article.id),
-      summary: countArticleWordMatches(article, index),
+      summary: summaryByArticleId.get(article.id) ?? {
+        matchedWordCount: 0,
+        priorityWordCount: 0,
+      },
     }));
-  }, [articles, words, readIds]);
+  }, [articles, summaryByArticleId, readIds]);
 
   const filteredItems = useMemo(() => {
     return items.filter((item) => {

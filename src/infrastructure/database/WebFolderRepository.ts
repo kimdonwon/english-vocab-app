@@ -6,6 +6,10 @@ import { WebWordRepository } from './WebWordRepository';
 export class WebFolderRepository implements FolderRepository {
   constructor(private readonly store: WebWordRepository) {}
 
+  getRevision(): number {
+    return this.store.getFolderRevisionInternal();
+  }
+
   async getAllWithCounts(): Promise<{ folders: FolderWithCount[]; unassignedCount: number }> {
     const folders = this.store.getFoldersInternal();
     const { counts, reviewedCounts, unassignedCount } = this.store.getWordCountByFolderInternal();

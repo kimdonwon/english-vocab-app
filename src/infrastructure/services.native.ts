@@ -15,7 +15,7 @@ export type { AppServices };
 export async function createAppServices(): Promise<AppServices> {
   const db = await getDatabase();
   const wordRepository = new SqliteWordRepository(db);
-  const folderRepository = new SqliteFolderRepository(db);
+  const folderRepository = new SqliteFolderRepository(db, () => wordRepository.invalidateCache());
   const ttsService = new ExpoTtsService();
   const settingsService = new SqliteSettingsService();
   await Promise.all([ttsService.loadSavedRate(), settingsService.load()]);

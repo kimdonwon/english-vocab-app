@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from 'expo-router';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   FlatList,
@@ -17,7 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '../../design-system/components/Button';
 import { EmptyState } from '../../design-system/components/EmptyState';
 import { StarRating } from '../../design-system/components/StarRating';
-import { useThemeColors } from '../../design-system/tokens/colors';
+import { ColorPalette, useThemeColors } from '../../design-system/tokens/colors';
 import { useSafeBottomOffset } from '../../design-system/tokens/safeArea';
 import {
   cardShadow,
@@ -50,6 +50,127 @@ const STAR_FILTERS: readonly { label: string; value?: StarLevel }[] = [
   { label: '★3', value: 3 },
 ];
 
+interface VocabWordRowProps {
+  item: Word;
+  folderLabel: string;
+  colors: ColorPalette;
+  onEditWord: (id: string) => void;
+  onStarChange: (item: Word, nextStar: StarLevel) => void;
+  onSpeak: (word: string) => void;
+  onMoveWord: (item: Word) => void;
+  onDeleteWord: (item: Word) => void;
+}
+
+const VocabWordRow = React.memo(function VocabWordRow({
+  item,
+  folderLabel,
+  colors,
+  onEditWord,
+  onStarChange,
+  onSpeak,
+  onMoveWord,
+  onDeleteWord,
+}: VocabWordRowProps) {
+  const isUrgent = item.star === 3 || item.lapseCount >= 3;
+  const isMastered =
+    item.fsrsStability >= 21 || (item.fsrsState === 0 && item.reviewCount >= 4);
+  const memDotColor =
+    item.lapseCount >= 3
+      ? colors.danger
+      : item.reviewCount >= 3
+      ? colors.success
+      : item.reviewCount >= 1
+      ? colors.accent
+      : colors.starInactive;
+
+  return (
+    <Pressable
+      onPress={() => onEditWord(item.id)}
+      style={({ pressed }) => [
+        styles.dictRow,
+        {
+          backgroundColor: colors.surface,
+          borderColor: colors.border,
+          borderLeftColor: isUrgent ? colors.accent : colors.border,
+          borderLeftWidth: isUrgent ? 3 : 1,
+          opacity: pressed ? 0.8 : 1,
+        },
+      ]}
+    >
+      <View style={styles.dictLeft}>
+        <View style={styles.dictTitleRow}>
+          <View style={[styles.memDot, { backgroundColor: memDotColor }]} />
+          <Text
+            numberOfLines={1}
+            style={[
+              typography.titleSmall,
+              styles.flexOne,
+              { color: isMastered ? colors.textTertiary : colors.textPrimary },
+            ]}
+          >
+            {item.word}
+          </Text>
+        </View>
+        <Text
+          numberOfLines={2}
+          style={[typography.body, { color: colors.textSecondary, marginTop: 3 }]}
+        >
+          {item.meaning}
+        </Text>
+        <View style={styles.dictMetaRow}>
+          <Text style={[typography.monoMeta, { color: colors.textTertiary, fontSize: 10 }]}>
+            REV {item.reviewCount}
+          </Text>
+          <Text
+            numberOfLines={1}
+            style={[typography.monoMeta, { color: colors.textSecondary, fontSize: 10, flexShrink: 1 }]}
+          >
+            {folderLabel}
+          </Text>
+          <StarRating
+            value={item.star}
+            onChange={(next) => onStarChange(item, next)}
+            size={14}
+          />
+        </View>
+      </View>
+
+      <View style={styles.dictActions}>
+        <Pressable
+          onPress={(e) => {
+            e.stopPropagation();
+            onSpeak(item.word);
+          }}
+          hitSlop={8}
+          style={[styles.circleAction, { backgroundColor: colors.surfaceMuted }]}
+        >
+          <Ionicons name="volume-high-outline" size={16} color={colors.textSecondary} />
+        </Pressable>
+        <Pressable
+          onPress={(e) => {
+            e.stopPropagation();
+            onMoveWord(item);
+          }}
+          hitSlop={8}
+          style={[styles.circleAction, { backgroundColor: colors.surfaceMuted }]}
+        >
+          <Ionicons name="folder-outline" size={15} color={colors.textSecondary} />
+        </Pressable>
+        <Pressable
+          onPress={(e) => {
+            e.stopPropagation();
+            onDeleteWord(item);
+          }}
+          hitSlop={8}
+          style={[styles.circleAction, { backgroundColor: colors.dangerSoft }]}
+        >
+          <Ionicons name="trash-outline" size={15} color={colors.danger} />
+        </Pressable>
+      </View>
+    </Pressable>
+  );
+});
+
 export function VocabScreen({
   wordRepository,
   folderRepository,
@@ -72,6 +193,7 @@ export function VocabScreen({
 
   // Words state
   const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [starFilter, setStarFilter] = useState<StarLevel | undefined>(undefined);
   const [folderFilter, setFolderFilter] = useState<string | undefined>(undefined);
   const [words, setWords] = useState<Word[]>([]);
@@ -80,22 +202,41 @@ export function VocabScreen({
   const [moveTargetWord, setMoveTargetWord] = useState<Word | null>(null);
   const [bulkMoveUnassignedOpen, setBulkMoveUnassignedOpen] = useState(false);
 
+  const lastLoadSigRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!query.trim()) {
+      setDebouncedQuery('');
+      return;
+    }
+    const timer = setTimeout(() => {
+      setDebouncedQuery(query);
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [query]);
+
   const loadData = useCallback(async () => {
-    setLoading(true);
+    const signature = `${wordRepository.getRevision()}|${folderRepository.getRevision()}|${debouncedQuery}|${starFilter ?? ''}|${folderFilter ?? ''}`;
+    if (lastLoadSigRef.current === signature) {
+      return;
+    }
+
+    setLoading((prev) => (lastLoadSigRef.current === null ? prev : false));
     try {
       const [folderRes, stats, searchedWords] = await Promise.all([
         folderRepository.getAllWithCounts(),
         wordRepository.getStats(),
-        wordRepository.search(query, starFilter, folderFilter),
+        wordRepository.search(debouncedQuery, starFilter, folderFilter),
       ]);
       setFolders(folderRes.folders);
       setUnassignedCount(folderRes.unassignedCount);
       setTotalWords(stats.total);
       setWords(searchedWords);
+      lastLoadSigRef.current = signature;
     } finally {
       setLoading(false);
     }
-  }, [folderRepository, wordRepository, query, starFilter, folderFilter]);
+  }, [folderRepository, wordRepository, debouncedQuery, starFilter, folderFilter]);
 
   useFocusEffect(
     useCallback(() => {
@@ -339,13 +480,6 @@ export function VocabScreen({
     );
   };
 
-  const getMemoryDotColor = (word: Word): string => {
-    if (word.lapseCount >= 3) return colors.danger;
-    if (word.reviewCount >= 3) return colors.success;
-    if (word.reviewCount >= 1) return colors.accent;
-    return colors.starInactive;
-  };
-
   const folderNameById = React.useMemo(() => {
     const map = new Map<string, string>();
     for (const f of folders) {
@@ -354,100 +488,30 @@ export function VocabScreen({
     return map;
   }, [folders]);
 
+  const handleSpeakWord = useCallback(
+    (text: string) => {
+      ttsService.speak(text);
+    },
+    [ttsService]
+  );
+
   const renderWordRow = useCallback(
     ({ item }: { item: Word }) => {
-      const isUrgent = item.star === 3 || item.lapseCount >= 3;
-      const isMastered =
-        item.fsrsStability >= 21 || (item.fsrsState === 0 && item.reviewCount >= 4);
       const folderLabel = item.folderId ? folderNameById.get(item.folderId) ?? '미분류' : '미분류';
       return (
-        <Pressable
-          onPress={() => onEditWord(item.id)}
-          style={({ pressed }) => [
-            styles.dictRow,
-            {
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
-              borderLeftColor: isUrgent ? colors.accent : colors.border,
-              borderLeftWidth: isUrgent ? 3 : 1,
-              opacity: pressed ? 0.8 : 1,
-            },
-          ]}
-        >
-          <View style={styles.dictLeft}>
-            <View style={styles.dictTitleRow}>
-              <View style={[styles.memDot, { backgroundColor: getMemoryDotColor(item) }]} />
-              <Text
-                numberOfLines={1}
-                style={[
-                  typography.titleSmall,
-                  styles.flexOne,
-                  { color: isMastered ? colors.textTertiary : colors.textPrimary },
-                ]}
-              >
-                {item.word}
-              </Text>
-            </View>
-            <Text
-              numberOfLines={2}
-              style={[typography.body, { color: colors.textSecondary, marginTop: 3 }]}
-            >
-              {item.meaning}
-            </Text>
-            <View style={styles.dictMetaRow}>
-              <Text style={[typography.monoMeta, { color: colors.textTertiary, fontSize: 10 }]}>
-                REV {item.reviewCount}
-              </Text>
-              <Text
-                numberOfLines={1}
-                style={[typography.monoMeta, { color: colors.textSecondary, fontSize: 10, flexShrink: 1 }]}
-              >
-                {folderLabel}
-              </Text>
-              <StarRating
-                value={item.star}
-                onChange={(next) => handleStarChange(item, next)}
-                size={14}
-              />
-            </View>
-          </View>
-
-          <View style={styles.dictActions}>
-            <Pressable
-              onPress={(e) => {
-                e.stopPropagation();
-                ttsService.speak(item.word);
-              }}
-              hitSlop={8}
-              style={[styles.circleAction, { backgroundColor: colors.surfaceMuted }]}
-            >
-              <Ionicons name="volume-high-outline" size={16} color={colors.textSecondary} />
-            </Pressable>
-            <Pressable
-              onPress={(e) => {
-                e.stopPropagation();
-                setMoveTargetWord(item);
-              }}
-              hitSlop={8}
-              style={[styles.circleAction, { backgroundColor: colors.surfaceMuted }]}
-            >
-              <Ionicons name="folder-outline" size={15} color={colors.textSecondary} />
-            </Pressable>
-            <Pressable
-              onPress={(e) => {
-                e.stopPropagation();
-                handleDeleteWord(item);
-              }}
-              hitSlop={8}
-              style={[styles.circleAction, { backgroundColor: colors.dangerSoft }]}
-            >
-              <Ionicons name="trash-outline" size={15} color={colors.danger} />
-            </Pressable>
-          </View>
-        </Pressable>
+        <VocabWordRow
+          item={item}
+          folderLabel={folderLabel}
+          colors={colors}
+          onEditWord={onEditWord}
+          onStarChange={handleStarChange}
+          onSpeak={handleSpeakWord}
+          onMoveWord={setMoveTargetWord}
+          onDeleteWord={handleDeleteWord}
+        />
       );
     },
-    [colors, folderNameById, handleDeleteWord, handleStarChange, onEditWord, ttsService]
+    [colors, folderNameById, handleDeleteWord, handleSpeakWord, handleStarChange, onEditWord]
   );
 
   const listBottomPadding = DOCK_CLEARANCE + bottomOffset;
@@ -703,6 +767,10 @@ export function VocabScreen({
                 renderItem={renderWordRow}
                 contentContainerStyle={[styles.wordListContent, { paddingBottom: listBottomPadding }]}
                 showsVerticalScrollIndicator={false}
+                initialNumToRender={12}
+                maxToRenderPerBatch={10}
+                windowSize={5}
+                removeClippedSubviews={Platform.OS === 'android'}
               />
             )}
           </>

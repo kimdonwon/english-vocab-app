@@ -9,7 +9,7 @@
     },
     "updates": {
       "checkAutomatically": "ON_LOAD",
-      "fallbackToCacheTimeout": 3000,
+      "fallbackToCacheTimeout": 0,
       "url": "https://u.expo.dev/65eb5afc-feb4-4121-bdfb-3d59e8d607d8"
     },
     "orientation": "portrait",
