@@ -1,9 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Animated,
   BackHandler,
   Dimensions,
-  Easing,
   KeyboardAvoidingView,
   Modal,
   PanResponder,
@@ -12,6 +10,16 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  Extrapolation,
+  interpolate,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useThemeColors } from '../tokens/colors';
 import { useSafeBottomOffset } from '../tokens/safeArea';
 import { radius, spacing } from '../tokens/spacing';
@@ -27,7 +35,8 @@ let sheetSerial = 0;
 
 /**
  * 공통 바텀시트 모달 (Web PWA + Android + iOS 통합)
- * - Modal 기본 animationType="none" + 단일 translateY/backdropOpacity 통합 애니메이션 (이중 슬라이드/깜빡임 0%)
+ * - Reanimated GPU/UI 스레드 애니메이션(translateY + opacity)으로 오픈/클로즈 프레임 드랍 제거
+ * - visible true 전환 시 정확히 1회만 애니메이션 시작 (mounted 의존성 중복 트리거 방지)
  * - 상단 핸들 바를 아래로 드래그하면 시트와 뒷배경 투명도가 실시간 연동되며 자연스럽게 닫힘
  * - Android BackHandler / Web history.pushState로 뒤로가기 시 앱 종료 대신 시트만 닫힘
  */
@@ -42,79 +51,98 @@ export function BottomSheetModal({
   const screenHeight = Dimensions.get('window').height || 720;
 
   const [mounted, setMounted] = useState(visible);
-  const translateY = useRef(new Animated.Value(screenHeight)).current;
-  const backdropBase = useRef(new Animated.Value(0)).current;
+  const translateY = useSharedValue(screenHeight);
+  const backdropBase = useSharedValue(0);
 
   const onCloseRef = useRef(onClose);
   const pushedHistoryRef = useRef(false);
   const closedByPopStateRef = useRef(false);
   const sheetIdRef = useRef<number>(0);
   const isClosingRef = useRef(false);
+  const wasVisibleRef = useRef(false);
 
   onCloseRef.current = onClose;
 
-  const useNative = Platform.OS !== 'web';
+  const finishClose = useCallback(
+    (notifyParent: boolean) => {
+      setMounted(false);
+      isClosingRef.current = false;
+      if (notifyParent) {
+        onCloseRef.current();
+      }
+    },
+    []
+  );
 
   const runOpenAnimation = useCallback(() => {
     isClosingRef.current = false;
-    translateY.setValue(screenHeight * 0.55);
-    backdropBase.setValue(0);
-    Animated.parallel([
-      Animated.timing(backdropBase, {
-        toValue: 1,
-        duration: 220,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: useNative,
-      }),
-      Animated.spring(translateY, {
-        toValue: 0,
-        damping: 26,
-        stiffness: 260,
-        mass: 0.9,
-        useNativeDriver: useNative,
-      }),
-    ]).start();
-  }, [backdropBase, screenHeight, translateY, useNative]);
+    cancelAnimation(translateY);
+    cancelAnimation(backdropBase);
+
+    const startOffset = Math.min(screenHeight * 0.45, 420);
+    translateY.value = startOffset;
+    backdropBase.value = 0;
+
+    backdropBase.value = withTiming(1, {
+      duration: 210,
+      easing: Easing.out(Easing.cubic),
+    });
+    translateY.value = withTiming(0, {
+      duration: 240,
+      easing: Easing.out(Easing.cubic),
+    });
+  }, [backdropBase, screenHeight, translateY]);
 
   const runCloseAnimation = useCallback(
     (notifyParent: boolean) => {
       if (isClosingRef.current) return;
       isClosingRef.current = true;
-      Animated.parallel([
-        Animated.timing(backdropBase, {
-          toValue: 0,
-          duration: 180,
-          easing: Easing.out(Easing.quad),
-          useNativeDriver: useNative,
-        }),
-        Animated.timing(translateY, {
-          toValue: screenHeight * 0.65,
-          duration: 190,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: useNative,
-        }),
-      ]).start(() => {
-        setMounted(false);
-        isClosingRef.current = false;
-        if (notifyParent) {
-          onCloseRef.current();
-        }
+      cancelAnimation(translateY);
+      cancelAnimation(backdropBase);
+
+      const exitOffset = Math.min(screenHeight * 0.55, 500);
+      backdropBase.value = withTiming(0, {
+        duration: 165,
+        easing: Easing.out(Easing.quad),
       });
+      translateY.value = withTiming(
+        exitOffset,
+        {
+          duration: 185,
+          easing: Easing.in(Easing.cubic),
+        },
+        (finished) => {
+          if (finished) {
+            runOnJS(finishClose)(notifyParent);
+          }
+        }
+      );
     },
-    [backdropBase, screenHeight, translateY, useNative]
+    [backdropBase, finishClose, screenHeight, translateY]
   );
 
-  // visible prop 변화에 따른 단일 마운트/애니메이션 제어
+  // 1) visible -> mounted 동기화
   useEffect(() => {
     if (visible) {
+      wasVisibleRef.current = true;
+      isClosingRef.current = false;
       setMounted(true);
-      requestAnimationFrame(() => {
-        runOpenAnimation();
-      });
-    } else if (mounted) {
+    } else if (wasVisibleRef.current) {
+      wasVisibleRef.current = false;
       runCloseAnimation(false);
     }
-  }, [visible, mounted, runOpenAnimation, runCloseAnimation]);
+  }, [visible, runCloseAnimation]);
+
+  // 2) 실제 Modal/Animated.View가 마운트된 직후 정확히 1회만 오픈 애니메이션 실행
+  useEffect(() => {
+    if (!mounted || !visible) return;
+    const rafId = requestAnimationFrame(() => {
+      runOpenAnimation();
+    });
+    return () => {
+      cancelAnimationFrame(rafId);
+    };
+  }, [mounted, visible, runOpenAnimation]);
 
   // Web 브라우저 / Android 뒤로가기 방어
   useEffect(() => {
@@ -188,41 +216,45 @@ export function BottomSheetModal({
       onShouldBlockNativeResponder: () => true,
       onPanResponderMove: (_, gesture) => {
         if (gesture.dy > 0) {
-          translateY.setValue(gesture.dy);
+          translateY.value = gesture.dy;
         } else {
-          translateY.setValue(gesture.dy * 0.12);
+          translateY.value = gesture.dy * 0.12;
         }
       },
       onPanResponderRelease: (_, gesture) => {
         if (gesture.dy >= 70 || gesture.vy >= 0.5) {
           runCloseAnimation(true);
         } else {
-          Animated.spring(translateY, {
-            toValue: 0,
-            damping: 22,
-            stiffness: 240,
-            useNativeDriver: Platform.OS !== 'web',
-          }).start();
+          translateY.value = withTiming(0, {
+            duration: 180,
+            easing: Easing.out(Easing.cubic),
+          });
         }
       },
       onPanResponderTerminate: () => {
-        Animated.spring(translateY, {
-          toValue: 0,
-          damping: 22,
-          stiffness: 240,
-          useNativeDriver: Platform.OS !== 'web',
-        }).start();
+        translateY.value = withTiming(0, {
+          duration: 180,
+          easing: Easing.out(Easing.cubic),
+        });
       },
     })
   ).current;
 
-  // 드래그 거리에 연동되는 배경 투명도 (내릴수록 자연스럽게 밝아짐)
-  const dragFade = translateY.interpolate({
-    inputRange: [0, 280],
-    outputRange: [1, 0],
-    extrapolate: 'clamp',
+  const backdropStyle = useAnimatedStyle(() => {
+    const dragFade = interpolate(
+      translateY.value,
+      [0, 280],
+      [1, 0],
+      Extrapolation.CLAMP
+    );
+    return {
+      opacity: backdropBase.value * dragFade,
+    };
   });
-  const combinedBackdropOpacity = Animated.multiply(backdropBase, dragFade);
+
+  const sheetStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: translateY.value }],
+  }));
 
   if (!mounted) {
     return null;
@@ -233,6 +265,7 @@ export function BottomSheetModal({
       visible={mounted}
       transparent
       animationType="none"
+      statusBarTranslucent
       onRequestClose={handleDismissRequest}
     >
       <KeyboardAvoidingView
@@ -242,7 +275,10 @@ export function BottomSheetModal({
         <Animated.View
           style={[
             styles.backdropOverlay,
-            { opacity: combinedBackdropOpacity },
+            backdropStyle,
+            Platform.OS === 'web'
+              ? ({ willChange: 'opacity' } as object)
+              : null,
           ]}
         >
           <Pressable style={styles.dismissArea} onPress={handleDismissRequest} />
@@ -256,8 +292,11 @@ export function BottomSheetModal({
               backgroundColor: colors.surface,
               borderTopColor: colors.border,
               paddingBottom: bottomOffset,
-              transform: [{ translateY }],
             },
+            sheetStyle,
+            Platform.OS === 'web'
+              ? ({ willChange: 'transform' } as object)
+              : null,
           ]}
         >
           {/* 상단 드래그 핸들 바 영역 */}
