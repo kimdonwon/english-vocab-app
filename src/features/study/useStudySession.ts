@@ -376,6 +376,49 @@ export function useStudySession({
     [currentWord, wordRepository]
   );
 
+  const deleteCurrentWord = useCallback(async () => {
+    if (!currentWord) return;
+    const targetId = currentWord.id;
+    const targetText = currentWord.word;
+
+    ttsService.stop();
+    setIsFlipped(false);
+
+    const remainingPool = wordsRef.current.filter((w) => w.id !== targetId);
+    wordsRef.current = remainingPool;
+    requeueRef.current = requeueRef.current.filter((e) => e.wordId !== targetId);
+    recentIdsRef.current = recentIdsRef.current.filter((id) => id !== targetId);
+    setTotalCount(remainingPool.length);
+    setSessionHistory((prev) => prev.filter((item) => item.wordId !== targetId));
+
+    await wordRepository.delete(targetId);
+
+    if (remainingPool.length === 0) {
+      setCurrentWord(null);
+      setNextWord(null);
+      return;
+    }
+
+    const promoted =
+      nextWord && remainingPool.some((w) => w.id === nextWord.id)
+        ? remainingPool.find((w) => w.id === nextWord.id) ?? null
+        : pickUpcomingWord(remainingPool, cardSerial, recentIdsRef.current);
+
+    if (!promoted) {
+      setCurrentWord(null);
+      setNextWord(null);
+      return;
+    }
+
+    const updatedRecent = [...recentIdsRef.current, promoted.id].slice(-15);
+    recentIdsRef.current = updatedRecent;
+    const upcoming = pickUpcomingWord(remainingPool, cardSerial + 1, updatedRecent);
+
+    setCurrentWord(promoted);
+    setNextWord(upcoming);
+    showNotice(`"${targetText}" 단어를 삭제했습니다.`);
+  }, [cardSerial, currentWord, nextWord, pickUpcomingWord, showNotice, ttsService, wordRepository]);
+
   const speakWord = useCallback(() => {
     if (!currentWord) return;
     ttsService.speak(currentWord.word);
@@ -430,6 +473,7 @@ export function useStudySession({
     handleSwipe,
     jumpToWord,
     updateCurrentStar,
+    deleteCurrentWord,
     speakWord,
     speakExample,
   };

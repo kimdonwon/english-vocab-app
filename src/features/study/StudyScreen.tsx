@@ -2,7 +2,9 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -97,6 +99,7 @@ export function StudyScreen({
     handleSwipe,
     jumpToWord,
     updateCurrentStar,
+    deleteCurrentWord,
     speakWord,
     speakExample,
   } = useStudySession({
@@ -117,6 +120,25 @@ export function StudyScreen({
   useEffect(() => {
     setIsPinned(false);
   }, [cardSerial]);
+
+  const handleConfirmDelete = () => {
+    if (!currentWord) return;
+    const message = `"${currentWord.word}" 단어를 단어장에서 삭제할까요?`;
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      if (window.confirm(message)) {
+        void deleteCurrentWord();
+      }
+      return;
+    }
+    Alert.alert('단어 삭제', message, [
+      { text: '취소', style: 'cancel' },
+      {
+        text: '삭제',
+        style: 'destructive',
+        onPress: () => void deleteCurrentWord(),
+      },
+    ]);
+  };
 
   if (loading) {
     return (
@@ -233,34 +255,53 @@ export function StudyScreen({
           </Text>
         </View>
 
-        <Pressable
-          onPress={() => setIsPinned((prev) => !prev)}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="뒷면 고정"
-          style={({ pressed }) => [
-            styles.pinButton,
-            {
-              backgroundColor: isPinned ? colors.primary : colors.surface,
-              borderColor: isPinned ? colors.primary : colors.border,
-              opacity: pressed ? 0.72 : 1,
-            },
-          ]}
-        >
-          <Ionicons
-            name={isPinned ? 'pin' : 'pin-outline'}
-            size={15}
-            color={isPinned ? colors.primaryText : colors.textSecondary}
-          />
-          <Text
-            style={[
-              typography.monoMeta,
-              { color: isPinned ? colors.primaryText : colors.textSecondary, fontSize: 10 },
+        <View style={styles.topRightGroup}>
+          <Pressable
+            onPress={handleConfirmDelete}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="현재 단어 삭제"
+            style={({ pressed }) => [
+              styles.deleteIconButton,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+                opacity: pressed ? 0.65 : 1,
+              },
             ]}
           >
-            {isPinned ? '고정' : '고정'}
-          </Text>
-        </Pressable>
+            <Ionicons name="trash-outline" size={15} color={colors.textTertiary} />
+          </Pressable>
+
+          <Pressable
+            onPress={() => setIsPinned((prev) => !prev)}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="뒷면 고정"
+            style={({ pressed }) => [
+              styles.pinButton,
+              {
+                backgroundColor: isPinned ? colors.primary : colors.surface,
+                borderColor: isPinned ? colors.primary : colors.border,
+                opacity: pressed ? 0.72 : 1,
+              },
+            ]}
+          >
+            <Ionicons
+              name={isPinned ? 'pin' : 'pin-outline'}
+              size={15}
+              color={isPinned ? colors.primaryText : colors.textSecondary}
+            />
+            <Text
+              style={[
+                typography.monoMeta,
+                { color: isPinned ? colors.primaryText : colors.textSecondary, fontSize: 10 },
+              ]}
+            >
+              {isPinned ? '고정' : '고정'}
+            </Text>
+          </Pressable>
+        </View>
       </View>
 
       {/* 2px 초슬림 세션 프로그레스 라인 */}
@@ -481,6 +522,19 @@ const styles = StyleSheet.create({
   closeButton: {
     width: 38,
     height: 38,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  deleteIconButton: {
+    width: 34,
+    height: 34,
     borderRadius: radius.full,
     borderWidth: 1,
     alignItems: 'center',
