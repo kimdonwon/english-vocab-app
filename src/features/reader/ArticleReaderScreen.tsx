@@ -205,6 +205,50 @@ export function ArticleReaderScreen({
                 {article.titleKo}
               </Text>
 
+              {article.summaryKo && article.summaryKo.length > 0 ? (
+                <View
+                  style={[
+                    styles.summaryBox,
+                    {
+                      backgroundColor: colors.surfaceMuted,
+                      borderLeftColor: colors.primary,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      typography.monoMeta,
+                      { color: colors.textTertiary, fontSize: 9, marginBottom: 4 },
+                    ]}
+                  >
+                    3줄 요약 · SUMMARY
+                  </Text>
+                  <View style={styles.summaryList}>
+                    {article.summaryKo.map((line, idx) => (
+                      <View key={idx} style={styles.summaryRow}>
+                        <Text
+                          style={[
+                            typography.caption,
+                            { color: colors.textTertiary, fontWeight: '700', lineHeight: 19 },
+                          ]}
+                        >
+                          {idx + 1}.
+                        </Text>
+                        <Text
+                          style={[
+                            typography.caption,
+                            styles.summaryText,
+                            { color: colors.textPrimary },
+                          ]}
+                        >
+                          {line}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              ) : null}
+
               <View style={styles.legendRow}>
                 <View style={styles.legendItem}>
                   <View style={[styles.legendDot, { backgroundColor: colors.textPrimary }]} />
@@ -491,6 +535,25 @@ const styles = StyleSheet.create({
     lineHeight: 28,
     letterSpacing: -0.4,
     marginTop: 6,
+  },
+  summaryBox: {
+    marginTop: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
+    borderRadius: radius.md,
+    borderLeftWidth: 2.5,
+  },
+  summaryList: {
+    gap: 4,
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+  },
+  summaryText: {
+    flex: 1,
+    lineHeight: 19,
   },
   legendRow: {
     flexDirection: 'row',

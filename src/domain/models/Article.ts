@@ -18,6 +18,7 @@ export interface Article {
   category: ArticleCategory;
   titleEn: string;
   titleKo: string;
+  summaryKo?: string[];
   contextMeta: string;
   readMinutes: number;
   paragraphs: ArticleParagraph[];
