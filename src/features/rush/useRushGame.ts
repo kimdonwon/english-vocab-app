@@ -9,9 +9,11 @@ import {
   calculateRoundScore,
   ChoiceSide,
   generateRushQuestion,
+  getRoundTimeLimitMs,
   getRushTier,
   INITIAL_LIVES,
   RushQuestion,
+  SPEED_SHIFT_SCORE,
 } from '../../domain/services/RushGameEngine';
 
 export type RushPhase = 'PLAYING' | 'FEEDBACK' | 'GAME_OVER';
@@ -32,6 +34,8 @@ export interface RushHitEvent {
   tierLabel: string;
   isFever: boolean;
   tierUp: boolean;
+  speedShift?: boolean;
+  isReverse?: boolean;
 }
 
 export interface UseRushGameParams {
@@ -100,11 +104,11 @@ export function useRushGame({
     recentIdsRef.current = [...recentIdsRef.current.slice(-15), q.word.id];
     recentSidesRef.current = [...recentSidesRef.current.slice(-5), q.correctSide];
 
-    const tier = getRushTier(nextCombo);
+    const nextLimitMs = getRoundTimeLimitMs(scoreRef.current);
     const startedAt = Date.now();
     roundStartRef.current = startedAt;
     setRound(nextRoundNum);
-    setLimitMs(tier.limitMs);
+    setLimitMs(nextLimitMs);
     setRoundStartAt(startedAt);
     setIsDangerTime(false);
     setCurrentQuestion(q);
@@ -324,9 +328,13 @@ export function useRushGame({
         const prevTier = getRushTier(combo);
         const nextCombo = combo + 1;
         const nextTier = getRushTier(nextCombo);
-        const delta = calculateRoundScore(nextCombo, rem, limitMs);
-        const nextScore = scoreRef.current + delta;
+        const isReverse = currentQuestion.mode === 'REVERSE';
+        const prevScore = scoreRef.current;
+        const delta = calculateRoundScore(nextCombo, rem, limitMs, isReverse);
+        const nextScore = prevScore + delta;
         scoreRef.current = nextScore;
+        const crossedSpeedShift =
+          prevScore < SPEED_SHIFT_SCORE && nextScore >= SPEED_SHIFT_SCORE;
 
         hitSerialRef.current += 1;
         setScore(nextScore);
@@ -342,6 +350,8 @@ export function useRushGame({
           tierLabel: nextTier.label,
           isFever: nextTier.isFever,
           tierUp: nextTier.multiplier > prevTier.multiplier,
+          speedShift: crossedSpeedShift,
+          isReverse,
         });
 
         spawnNextRound(round + 1, nextCombo);

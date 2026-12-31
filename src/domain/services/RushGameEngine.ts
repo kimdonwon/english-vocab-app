@@ -1,10 +1,13 @@
 import { Word } from '../models/Word';
 
 export type ChoiceSide = 'left' | 'right';
+export type RushQuestionMode = 'EN_TO_KO' | 'REVERSE';
 
 export interface RushQuestion {
   id: string;
   word: Word;
+  mode: RushQuestionMode;
+  promptText: string;
   leftMeaning: string;
   rightMeaning: string;
   correctSide: ChoiceSide;
@@ -21,9 +24,14 @@ export interface RushTier {
 
 export const INITIAL_LIVES = 3;
 export const WRONG_FEEDBACK_MS = 2400;
+export const ROUND_TIME_LIMIT_MS = 7000;
+export const FAST_ROUND_TIME_LIMIT_MS = 5000;
+export const SPEED_SHIFT_SCORE = 3000;
+export const REVERSE_ROUND_INTERVAL = 10;
+export const REVERSE_BONUS_SCORE = 100;
 
 /**
- * 7초 제한시간 내 한눈에 읽히도록 다중 줄 뜻을 핵심 뜻 1~2줄(최대 48자)로 정제한다.
+ * 제한시간 내 한눈에 읽히도록 다중 줄 뜻을 핵심 뜻 1~2줄(최대 48자)로 정제한다.
  */
 export function formatRushMeaning(rawMeaning: string): string {
   const lines = rawMeaning
@@ -46,10 +54,16 @@ export function formatRushMeaning(rawMeaning: string): string {
   return primary;
 }
 
-export const ROUND_TIME_LIMIT_MS = 7000;
+/**
+ * 누적 점수에 따른 라운드 제한시간 계산.
+ * 3,000점 도달 전에는 7.0초, 도달 이후에는 5.0초로 고정해 긴장감을 높인다.
+ */
+export function getRoundTimeLimitMs(score: number): number {
+  return score >= SPEED_SHIFT_SCORE ? FAST_ROUND_TIME_LIMIT_MS : ROUND_TIME_LIMIT_MS;
+}
 
 /**
- * 연속 콤보에 따른 점수 배율 계산 (제한시간은 7.0초 고정).
+ * 연속 콤보에 따른 점수 배율 계산.
  */
 export function getRushTier(combo: number): RushTier {
   if (combo >= 20) {
@@ -65,22 +79,64 @@ export function getRushTier(combo: number): RushTier {
 }
 
 /**
- * 기본 100점 × 배율 + 남은 시간 스피드 보너스(최대 +50점).
+ * 기본 100점 × 배율 + 남은 시간 스피드 보너스(최대 +50점) + REVERSE 보너스(+100점).
  */
 export function calculateRoundScore(
   comboAfterHit: number,
   remainingMs: number,
-  limitMs: number
+  limitMs: number,
+  isReverse = false
 ): number {
   const tier = getRushTier(comboAfterHit);
   const ratio = limitMs > 0 ? Math.max(0, Math.min(1, remainingMs / limitMs)) : 0;
-  return Math.round(100 * tier.multiplier + ratio * 50);
+  return Math.round(100 * tier.multiplier + ratio * 50 + (isReverse ? REVERSE_BONUS_SCORE : 0));
 }
 
 /**
- * 2지선다(맞는 뜻 1개 + 틀린 뜻 1개) 라운드 문제를 생성한다.
+ * Smart Decoy 점수 계산:
+ * - 비슷한 철자(첫 글자 / 접두·접미사 / 단어 길이)
+ * - 비슷한 뜻 길이(길이 찍기 방지)
+ * - 취약 단어(★3 / 오답 2회 이상) 가중치
+ */
+function scoreDecoyCandidate(target: Word, candidate: Word, actualMeaning: string): number {
+  const tWord = target.word.trim().toLowerCase();
+  const cWord = candidate.word.trim().toLowerCase();
+  const cMeaning = formatRushMeaning(candidate.meaning);
+
+  let score = 0;
+
+  if (tWord[0] && tWord[0] === cWord[0]) {
+    score += 4;
+  }
+  if (tWord.length >= 2 && cWord.length >= 2 && tWord.slice(0, 2) === cWord.slice(0, 2)) {
+    score += 4;
+  }
+  if (tWord.length >= 4 && cWord.length >= 4 && tWord.slice(-3) === cWord.slice(-3)) {
+    score += 3;
+  }
+
+  const wordLenDiff = Math.abs(tWord.length - cWord.length);
+  if (wordLenDiff <= 2) score += 3;
+  else if (wordLenDiff <= 4) score += 1;
+
+  const meaningLenDiff = Math.abs(actualMeaning.length - cMeaning.length);
+  if (meaningLenDiff <= 8) score += 2;
+  else if (meaningLenDiff <= 14) score += 1;
+
+  if (candidate.star === 3 || candidate.lapseCount >= 2) {
+    score += 2;
+  }
+
+  // 매 라운드 고정된 1쌍만 나오지 않도록 약간의 무작위 변동 부여
+  score += Math.random() * 2.5;
+  return score;
+}
+
+/**
+ * 2지선다(맞는 보기 1개 + 헷갈리는 미끼 1개) 라운드 문제를 생성한다.
+ * - 매 10라운드(10, 20, 30...)는 한→영 REVERSE 라운드로 출제
  * - 연속 3회 이상 같은 방향 정답 방지(Streak Cap) 적용
- * - 틀린 뜻(미끼)은 정답 단어와 ID/뜻이 다르고 유사한 길이대의 뜻을 우선 선별
+ * - Smart Decoy: 철자/접사/길이/취약도가 유사한 단어를 우선 미끼로 선별
  */
 export function generateRushQuestion(
   pool: Word[],
@@ -110,11 +166,15 @@ export function generateRushQuestion(
     return null;
   }
 
-  const similarLen = validDecoys.filter(
-    (w) => Math.abs(formatRushMeaning(w.meaning).length - actualMeaning.length) <= 12
-  );
-  const decoySource = similarLen.length > 0 ? similarLen : validDecoys;
-  const decoy = decoySource[Math.floor(Math.random() * decoySource.length)];
+  const scoredDecoys = validDecoys
+    .map((candidate) => ({
+      word: candidate,
+      score: scoreDecoyCandidate(target, candidate, actualMeaning),
+    }))
+    .sort((a, b) => b.score - a.score);
+
+  const topSlice = scoredDecoys.slice(0, Math.min(8, scoredDecoys.length));
+  const decoy = topSlice[Math.floor(Math.random() * topSlice.length)].word;
   const decoyMeaning = formatRushMeaning(decoy.meaning);
 
   // 연속 3회 같은 방향이면 4회째는 반대쪽에 배치
@@ -128,11 +188,20 @@ export function generateRushQuestion(
     }
   }
 
+  const mode: RushQuestionMode =
+    roundSerial > 0 && roundSerial % REVERSE_ROUND_INTERVAL === 0 ? 'REVERSE' : 'EN_TO_KO';
+
+  const isReverse = mode === 'REVERSE';
+  const correctChoice = isReverse ? target.word : actualMeaning;
+  const wrongChoice = isReverse ? decoy.word : decoyMeaning;
+
   return {
     id: `${roundSerial}-${target.id}`,
     word: target,
-    leftMeaning: correctSide === 'left' ? actualMeaning : decoyMeaning,
-    rightMeaning: correctSide === 'right' ? actualMeaning : decoyMeaning,
+    mode,
+    promptText: isReverse ? actualMeaning : target.word,
+    leftMeaning: correctSide === 'left' ? correctChoice : wrongChoice,
+    rightMeaning: correctSide === 'right' ? correctChoice : wrongChoice,
     correctSide,
     actualMeaning,
     decoyWord: decoy.word,

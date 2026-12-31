@@ -617,7 +617,13 @@ export function RushGameScreen({
                   ]}
                 >
                   +{hitEvent.deltaScore}
-                  {hitEvent.tierUp ? ` ${hitEvent.tierLabel}!` : ''}
+                  {hitEvent.speedShift
+                    ? ' 5.0s!'
+                    : hitEvent.isReverse
+                    ? ' REV!'
+                    : hitEvent.tierUp
+                    ? ` ${hitEvent.tierLabel}!`
+                    : ''}
                 </Text>
               </Animated.View>
             ) : null}
@@ -681,14 +687,14 @@ export function RushGameScreen({
           </View>
         </View>
 
-        {/* 중앙 영단어 카드 + 하단 2지선다 보기(스와이프/탭 겸용) */}
+        {/* 중앙 영단어/뜻 카드 + 하단 2지선다 보기(스와이프/탭 겸용) */}
         <Animated.View style={[styles.deckWrap, deckMotionStyle]}>
           <SwipeableDeck
             cardKey={currentQuestion!.id}
             disabled={phase !== 'PLAYING'}
             neutralMode
-            leftLabel="← 왼쪽 뜻"
-            rightLabel="오른쪽 뜻 →"
+            leftLabel={currentQuestion!.mode === 'REVERSE' ? '← 왼쪽 단어' : '← 왼쪽 뜻'}
+            rightLabel={currentQuestion!.mode === 'REVERSE' ? '오른쪽 단어 →' : '오른쪽 뜻 →'}
             onSwipeComplete={(dir) => submitAnswer(dir)}
             currentCard={
               <View
@@ -700,38 +706,74 @@ export function RushGameScreen({
                     borderColor:
                       phase === 'FEEDBACK' && feedback && !feedback.correct
                         ? colors.danger
+                        : currentQuestion!.mode === 'REVERSE'
+                        ? colors.accent
                         : tier.isFever
                         ? colors.danger
                         : colors.border,
-                    borderWidth: phase === 'FEEDBACK' || tier.isFever ? 2 : 1,
+                    borderWidth:
+                      phase === 'FEEDBACK' ||
+                      tier.isFever ||
+                      currentQuestion!.mode === 'REVERSE'
+                        ? 2
+                        : 1,
                     shadowColor: colors.shadow,
                   },
                 ]}
               >
                 <View style={[styles.cardHeader, { borderBottomColor: colors.border }]}>
-                  <Text style={[typography.monoMeta, { color: colors.textTertiary }]}>
-                    ROUND {String(round).padStart(2, '0')} · PICK MEANING
-                  </Text>
-                  <Pressable
-                    onPress={() => ttsService.speak(currentQuestion!.word.word)}
-                    hitSlop={8}
-                    style={[styles.miniTts, { backgroundColor: colors.accentSoft }]}
+                  <Text
+                    style={[
+                      typography.monoMeta,
+                      {
+                        color:
+                          currentQuestion!.mode === 'REVERSE'
+                            ? colors.accent
+                            : colors.textTertiary,
+                      },
+                    ]}
                   >
-                    <Ionicons name="volume-high-outline" size={14} color={colors.accent} />
-                  </Pressable>
+                    ROUND {String(round).padStart(2, '0')} ·{' '}
+                    {currentQuestion!.mode === 'REVERSE'
+                      ? 'REVERSE 한→영 (+100)'
+                      : 'PICK MEANING'}
+                  </Text>
+                  {currentQuestion!.mode !== 'REVERSE' ? (
+                    <Pressable
+                      onPress={() => ttsService.speak(currentQuestion!.word.word)}
+                      hitSlop={8}
+                      style={[styles.miniTts, { backgroundColor: colors.accentSoft }]}
+                    >
+                      <Ionicons name="volume-high-outline" size={14} color={colors.accent} />
+                    </Pressable>
+                  ) : (
+                    <View
+                      style={[styles.reverseBadge, { backgroundColor: colors.accentSoft }]}
+                    >
+                      <Ionicons name="swap-horizontal" size={13} color={colors.accent} />
+                    </View>
+                  )}
                 </View>
 
                 <View style={styles.wordZone}>
                   <Text
                     adjustsFontSizeToFit
                     minimumFontScale={0.65}
-                    numberOfLines={2}
-                    style={[styles.rushWord, wordFont, { color: colors.textPrimary }]}
+                    numberOfLines={currentQuestion!.mode === 'REVERSE' ? 3 : 2}
+                    style={[
+                      styles.rushWord,
+                      currentQuestion!.mode === 'REVERSE'
+                        ? styles.reversePromptText
+                        : wordFont,
+                      { color: colors.textPrimary },
+                    ]}
                   >
-                    {currentQuestion!.word.word}
+                    {currentQuestion!.promptText}
                   </Text>
                   <Text style={[typography.caption, { color: colors.textTertiary, marginTop: 8 }]}>
-                    맞는 뜻을 고르거나 좌·우로 스와이프하세요
+                    {currentQuestion!.mode === 'REVERSE'
+                      ? '뜻에 맞는 영어 단어를 고르거나 스와이프하세요'
+                      : '맞는 뜻을 고르거나 좌·우로 스와이프하세요'}
                   </Text>
                 </View>
 
@@ -1033,6 +1075,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  reverseBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: radius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   wordZone: {
     flex: 1,
     alignItems: 'center',
@@ -1043,6 +1092,11 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: -0.8,
     textAlign: 'center',
+  },
+  reversePromptText: {
+    fontSize: 24,
+    lineHeight: 32,
+    letterSpacing: -0.3,
   },
   perforated: {
     borderBottomWidth: 1,
