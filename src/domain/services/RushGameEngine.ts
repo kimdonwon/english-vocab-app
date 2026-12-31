@@ -27,7 +27,7 @@ export const WRONG_FEEDBACK_MS = 2400;
 export const ROUND_TIME_LIMIT_MS = 7000;
 export const FAST_ROUND_TIME_LIMIT_MS = 5000;
 export const SPEED_SHIFT_SCORE = 3000;
-export const REVERSE_ROUND_INTERVAL = 10;
+export const REVERSE_ROUND_INTERVAL = 5;
 export const REVERSE_BONUS_SCORE = 100;
 
 /**
@@ -134,7 +134,7 @@ function scoreDecoyCandidate(target: Word, candidate: Word, actualMeaning: strin
 
 /**
  * 2지선다(맞는 보기 1개 + 헷갈리는 미끼 1개) 라운드 문제를 생성한다.
- * - 매 10라운드(10, 20, 30...)는 한→영 REVERSE 라운드로 출제
+ * - 매 5라운드(5, 10, 15...)는 한→영 REVERSE 라운드로 출제
  * - 연속 3회 이상 같은 방향 정답 방지(Streak Cap) 적용
  * - Smart Decoy: 철자/접사/길이/취약도가 유사한 단어를 우선 미끼로 선별
  */
